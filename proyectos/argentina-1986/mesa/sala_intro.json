@@ -109,6 +109,28 @@
         "columna": "general",
         "tipo": "nota",
         "fecha": "2026-11-17 19:43:34"
+      },
+      {
+        "id": "91ca99c816",
+        "de": "humano",
+        "texto": "aqui no pongamos algo que le corta el pelo, el pelo simplememte se le vuela",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 10:09:20",
+        "t": 37.67,
+        "elemento": "comedor, tira_lado_b, uruguay",
+        "palabras": "te van a volar la peluca.",
+        "t_completo": 37.67,
+        "enviada": "2026-11-20 10:10:31",
+        "respondido": true
+      },
+      {
+        "id": "0657a8694a",
+        "de": "claude",
+        "texto": "Done: no more cut. I removed the black ink slashes, which read as a blade, and softened the hairline. Now on 'peluca' the afro does a small hop, comes loose and the wind carries it off the top right, spinning like a wig. Intro re-mixed with the approved sound.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 10:15:29"
       }
     ]
   }

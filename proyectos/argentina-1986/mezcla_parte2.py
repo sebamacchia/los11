@@ -50,7 +50,9 @@ PARTES = {  # piezas, voces (una por pieza p*_N, en orden), tribuna/silbato: (pi
            ("p9_6", 9.6, GOL, 2.5, 0.25), ("p9_7", 12.2, "football stadium crowd roaring in celebration of a goal, 1980s", 4, 0.45),
            ("p9_9", 2.4, "referee long final whistle, three blows, football", 2.5, 0.4),
            ("p9_10", -0.4, "massive stadium crowd celebrating a world cup title, euphoric singing and screaming", 18, 0.55)]),
-    "10": (["capitulo9_1986"] + [f"p10_{n}" for n in range(1, 10)], D.VOCES_C9,
+    # p10_7 (Passarella, "44 medallas para 43 jugadores": frase sin fuente) sacado el 20/11 por pedido del usuario
+    "10": (["capitulo9_1986"] + [f"p10_{n}" for n in range(1, 10) if n != 7],
+           [v for k, v in enumerate(D.VOCES_C9) if k != 6],
            [("p10_4", 5.0, "huge crowd celebrating in a city square, cheering and singing, distant", 6, 0.25)]),
 }
 TITULOS = {"2": "Capítulo 1 · Nadie creía", "3": "Capítulo 2 · El grupo", "4": "Capítulo 3 · Las camisetas",

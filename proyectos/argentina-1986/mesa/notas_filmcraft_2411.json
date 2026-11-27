@@ -1,0 +1,476 @@
+[
+ {
+  "n": 1,
+  "t": 104.47,
+  "dur": 0.0,
+  "mmss": "1:44.5",
+  "pieza": "p2_3",
+  "local": 10.03,
+  "capas": [
+   "gareca",
+   "gareca_nombre",
+   "tapa_vamos_mexico",
+   "ventana"
+  ],
+  "palabras": "al Mundial. Por la ventana.",
+  "nota": "ese \"por la ventana\" no queda claro arriba de la revista, cambialo de lugar"
+ },
+ {
+  "n": 2,
+  "t": 117.53,
+  "dur": 0.0,
+  "mmss": "1:57.5",
+  "pieza": "p2_4",
+  "local": 12.5,
+  "capas": [
+   "bilardo",
+   "bilardo_nombre",
+   "cita1"
+  ],
+  "palabras": "Los diarios de Francia decían que Argentina estaba 10 años atrasada. A Giusti lo silbaban",
+  "nota": "aca hacete una especie de supuesto diario frances son la noticia "
+ },
+ {
+  "n": 3,
+  "t": 135.27,
+  "dur": 0.0,
+  "mmss": "2:15.3",
+  "pieza": "p2_5",
+  "local": 3.53,
+  "capas": [
+   "banca",
+   "cita_banca"
+  ],
+  "palabras": "bancó. Si lo tocan a Bilardo, nos vamos todos. Pero Bilardo tenía una idea",
+  "nota": "aca busca una foto del diego sin marca de agua"
+ },
+ {
+  "n": 4,
+  "t": 144.33,
+  "dur": 0.0,
+  "mmss": "2:24.3",
+  "pieza": "p2_5",
+  "local": 12.6,
+  "capas": [
+   "capitan",
+   "capitan_tira"
+  ],
+  "palabras": "Y a ese hombre le dio la cinta de capitán. Diego Armando Maradona.",
+  "nota": "fijate le foto que baje en downloads que esta una mejor foto"
+ },
+ {
+  "n": 5,
+  "t": 198.63,
+  "dur": 0.0,
+  "mmss": "3:18.6",
+  "pieza": "capitulo2_1986",
+  "local": 2.1,
+  "capas": [
+   "hoja_limpia",
+   "sello_capitulo",
+   "tira_titulo",
+   "tiza_sub"
+  ],
+  "palabras": "",
+  "nota": "me gusta mas el verde que le pusiste al capitulo uno"
+ },
+ {
+  "n": 6,
+  "t": 205.73,
+  "dur": 0.0,
+  "mmss": "3:25.7",
+  "pieza": "p3_1",
+  "local": 5.6,
+  "capas": [
+   "clip_salida_corea",
+   "clip_patada_corea"
+  ],
+  "palabras": "Corea del Sur. Los coreanos esperaban a Diego con un solo plan.",
+  "nota": "aqui se ve el mismo video dos veces, como que vuelve a empezar"
+ },
+ {
+  "n": 7,
+  "t": 219.53,
+  "dur": 0.0,
+  "mmss": "3:39.5",
+  "pieza": "p3_2",
+  "local": 5.6,
+  "capas": [
+   "valdano",
+   "valdano_tira",
+   "ruggeri",
+   "ruggeri_tira"
+  ],
+  "palabras": "Jorge Valdano. Y uno de Oscar Ruggeri. Los tres, con pase de Diego.",
+  "nota": "el gol de ragery no se ve"
+ },
+ {
+  "n": 8,
+  "t": 223.2,
+  "dur": 0.0,
+  "mmss": "3:43.2",
+  "pieza": "p3_2",
+  "local": 9.27,
+  "capas": [
+   "valdano",
+   "valdano_tira",
+   "ruggeri",
+   "ruggeri_tira",
+   "diego_pases",
+   "pase1",
+   "pase2"
+  ],
+  "palabras": "Los tres, con pase de Diego.",
+  "nota": "que tiene que ver la foto de diego que le estan pegando?\npone los pases del 10"
+ },
+ {
+  "n": 9,
+  "t": 235.6,
+  "dur": 0.0,
+  "mmss": "3:55.6",
+  "pieza": "p3_3",
+  "local": 11.47,
+  "capas": [
+   "congelado_italia",
+   "trayecto_pelota",
+   "foto_gol_italia",
+   "m11_italia"
+  ],
+  "palabras": "de zurda, 1 a 1.",
+  "nota": "porque pasara la entrada de la pelota al arco, pausalo si queres y pone en rojo la trayectoria de la pelota pero que no quede pausado"
+ },
+ {
+  "n": 10,
+  "t": 298.63,
+  "dur": 0.0,
+  "mmss": "4:58.6",
+  "pieza": "p4_4",
+  "local": 1.9,
+  "capas": [
+   "modelo1",
+   "modelo1_tira",
+   "modelo2",
+   "modelo2_tira"
+  ],
+  "palabras": "Volvió con dos modelos. Maradona eligió uno y dijo, «Con",
+  "nota": "son uguales las camisetas, cambiale algo, un poco el color y diferente cuello"
+ },
+ {
+  "n": 11,
+  "t": 392.4,
+  "dur": 0.0,
+  "mmss": "6:32.4",
+  "pieza": "p5_4",
+  "local": 9.57,
+  "capas": [
+   "saludo_capitanes",
+   "ban_arg_azteca",
+   "ban_ing_azteca"
+  ],
+  "palabras": "El partido más cargado de la historia de los mundiales.",
+  "nota": "cambia \"el partido mas cargado...\" por \"lo que se iba a convertir en el partido mas simbolico\""
+ },
+ {
+  "n": 12,
+  "t": 399.3,
+  "dur": 0.0,
+  "mmss": "6:39.3",
+  "pieza": "p5_5",
+  "local": 4.87,
+  "capas": [
+   "clip_cerraba",
+   "equipo_azul_salida",
+   "m00"
+  ],
+  "palabras": "Inglaterra cerraba todos los caminos. Y Diego, cada vez que agarraba la",
+  "nota": "saca la foto esa, no tiene nada que ver"
+ },
+ {
+  "n": 13,
+  "t": 416.3,
+  "dur": 0.0,
+  "mmss": "6:56.3",
+  "pieza": "p6_1",
+  "local": 8.27,
+  "capas": [
+   "mano_congelado1",
+   "tira_hodge_1",
+   "detalle_hodge_1",
+   "tira_maradona_1",
+   "mano_tramo2",
+   "partido_mano",
+   "minuto51"
+  ],
+  "palabras": "el inglés, quiere despejar. Y se la tira para atrás, a su arquero. Sale",
+  "nota": "el texto del quiere despajar sacalo"
+ },
+ {
+  "n": 14,
+  "t": 422.37,
+  "dur": 0.0,
+  "mmss": "7:02.4",
+  "pieza": "p6_1",
+  "local": 14.33,
+  "capas": [
+   "mano_congelado3",
+   "tira_shilton_3",
+   "detalle_shilton_3",
+   "tira_maradona_3",
+   "detalle_maradona_3",
+   "partido_mano",
+   "minuto51",
+   "veinte_cm"
+  ],
+  "palabras": "20 centímetros más alto. Diego salta y la empuja con la mano izquierda.",
+  "nota": "aca tambien saca el texto :20 cm mas alto\""
+ },
+ {
+  "n": 15,
+  "t": 444.2,
+  "dur": 0.0,
+  "mmss": "7:24.2",
+  "pieza": "p6_4",
+  "local": 4.67,
+  "capas": [
+   "clip_no_lo_ve",
+   "bin_nasser_foto",
+   "bin_nasser",
+   "m10_mano"
+  ],
+  "palabras": "Nasser, no lo ve. ¡Gol! Los ingleses protestan. Y Diego les",
+  "nota": ""
+ },
+ {
+  "n": 16,
+  "t": 444.47,
+  "dur": 0.0,
+  "mmss": "7:24.5",
+  "pieza": "p6_4",
+  "local": 4.93,
+  "capas": [
+   "clip_no_lo_ve",
+   "bin_nasser_foto",
+   "bin_nasser",
+   "m10_mano",
+   "clip_protestan"
+  ],
+  "palabras": "no lo ve. ¡Gol! Los ingleses protestan. Y Diego les grita",
+  "nota": "ese gritio de GOL que dice el narrador esta medio raro"
+ },
+ {
+  "n": 17,
+  "t": 477.13,
+  "dur": 0.0,
+  "mmss": "7:57.1",
+  "pieza": "p7_2",
+  "local": 3.8,
+  "capas": [
+   "siglo_congelado1",
+   "tira_maradona_1",
+   "detalle_maradona_1",
+   "minuto55",
+   "enrique_pase"
+  ],
+  "palabras": "Héctor Enrique se la da a Maradona en su propio campo. Gira y deja en el camino",
+  "nota": "saca el texto \"en su propio campo\""
+ },
+ {
+  "n": 18,
+  "t": 481.47,
+  "dur": 0.0,
+  "mmss": "8:01.5",
+  "pieza": "p7_2",
+  "local": 8.13,
+  "capas": [
+   "siglo_tramo2",
+   "siglo_tramo2_2",
+   "minuto55",
+   "enrique_pase",
+   "dejado_1",
+   "dejado_2"
+  ],
+  "palabras": "en el camino a Bursley y a Raid. Arranca. Pasa la mitad de cancha. Le",
+  "nota": "saca tambien la secuencia de textos del gol, si queres podes poner el texo en tracking del jugador"
+ },
+ {
+  "n": 19,
+  "t": 487.83,
+  "dur": 0.0,
+  "mmss": "8:07.8",
+  "pieza": "p7_2",
+  "local": 14.5,
+  "capas": [
+   "siglo_congelado3",
+   "tira_butcher_3",
+   "detalle_butcher_3",
+   "tira_maradona_3",
+   "tira_fenwick_3",
+   "detalle_fenwick_3",
+   "siglo_tramo4",
+   "minuto55",
+   "enrique_pase",
+   "dejado_1",
+   "dejado_2",
+   "dejado_3",
+   "dejado_4"
+  ],
+  "palabras": "deja. Le sale Fenwick. Lo deja. Entra al área. Sale Shilton. Diego",
+  "nota": "ese \"llega tarde tambien sacalo\""
+ },
+ {
+  "n": 20,
+  "t": 492.3,
+  "dur": 0.0,
+  "mmss": "8:12.3",
+  "pieza": "p7_2",
+  "local": 18.97,
+  "capas": [
+   "siglo_congelado5",
+   "tira_shilton_5",
+   "detalle_shilton_5",
+   "tira_maradona_5",
+   "minuto55",
+   "enrique_pase",
+   "dejado_1",
+   "dejado_2",
+   "dejado_3",
+   "dejado_4",
+   "dejado_5"
+  ],
+  "palabras": "Diego Amaga. Lo deja sentado. Y con Butcher colgado de la espalda, la",
+  "nota": "saca ese \"lo deja sentado\", saca todos esos textos asi que repitan sobre la cancha algo que dice el narrador a menos que sea super impostante"
+ },
+ {
+  "n": 21,
+  "t": 519.97,
+  "dur": 0.0,
+  "mmss": "8:40.0",
+  "pieza": "p7_4",
+  "local": 22.73,
+  "capas": [
+   "repeticion_3",
+   "repeticion_tira"
+  ],
+  "palabras": "",
+  "nota": "pone el relato completo, incluido barrilete cosmico, completo\n"
+ },
+ {
+  "n": 22,
+  "t": 526.33,
+  "dur": 0.0,
+  "mmss": "8:46.3",
+  "pieza": "p7_4",
+  "local": 29.1,
+  "capas": [
+   "foto_eludiendo",
+   "festejo_siglo"
+  ],
+  "palabras": "",
+  "nota": "en el comentario de victor hugo podriamos hacer algo que no sea mostrar el gol que ya lo mostramos, y como fue por radio a lo mejor buscar fotos de gente escuchando radio en la decada de los 80 en argentina, o fotos del gol festejo, etc"
+ },
+ {
+  "n": 23,
+  "t": 572.43,
+  "dur": 0.0,
+  "mmss": "9:32.4",
+  "pieza": "p7_8",
+  "local": 4.6,
+  "capas": [
+   "festejo_yako",
+   "credito_yako",
+   "cuartos_azteca",
+   "lineker_81",
+   "m21"
+  ],
+  "palabras": "Pero ya era tarde. Argentina 2. Inglaterra 1. A semifinales.",
+  "nota": "aca fijate si pones el gol de linecker"
+ },
+ {
+  "n": 24,
+  "t": 666.87,
+  "dur": 0.0,
+  "mmss": "11:06.9",
+  "pieza": "p9_2",
+  "local": 13.83,
+  "capas": [
+   "cancha_final",
+   "formacion_final",
+   "titular_pumpido",
+   "titular_pumpido_tira",
+   "titular_cuciuffo",
+   "titular_cuciuffo_tira",
+   "titular_brown",
+   "titular_brown_tira",
+   "titular_ruggeri",
+   "titular_ruggeri_tira",
+   "titular_giusti",
+   "titular_giusti_tira",
+   "titular_batista",
+   "titular_batista_tira",
+   "titular_enrique",
+   "titular_enrique_tira",
+   "titular_olarticoechea",
+   "titular_olarticoechea_tira",
+   "titular_burruchaga",
+   "titular_burruchaga_tira",
+   "titular_valdano",
+   "titular_valdano_tira",
+   "titular_maradona",
+   "titular_maradona_tira"
+  ],
+  "palabras": "Burruchaga, Baldano y Diego.",
+  "nota": "ponele nosmal al diego, y que diga maradona, tampoco es jesucristo"
+ },
+ {
+  "n": 25,
+  "t": 716.43,
+  "dur": 0.0,
+  "mmss": "11:56.4",
+  "pieza": "p9_6",
+  "local": 9.8,
+  "capas": [
+   "dos_corners",
+   "clip_gol_rummenigge",
+   "clip_gol_rummenigge_marcador",
+   "clip_gol_voller"
+  ],
+  "palabras": "Minuto 80, Völler. Dos a dos. Y el Azteca en silencio.",
+  "nota": "ojo que no esta el gol de rumenigue"
+ },
+ {
+  "n": 26,
+  "t": 731.13,
+  "dur": 0.0,
+  "mmss": "12:11.1",
+  "pieza": "p9_7",
+  "local": 10.1,
+  "capas": [
+   "burru_congelado3",
+   "tira_burruchaga_3",
+   "detalle_burruchaga_3",
+   "tira_briegel_3",
+   "detalle_briegel_3",
+   "minuto84"
+  ],
+  "palabras": "corre, corre, con Brieguel atrás. Y la cruza ante Schumacher.",
+  "nota": "saca aca los nombres fijos de los jugadores, si los pones que sea en traking"
+ },
+ {
+  "n": 27,
+  "t": 891.23,
+  "dur": 0.0,
+  "mmss": "14:51.2",
+  "pieza": "p10_8",
+  "local": 12.9,
+  "capas": [
+   "ultimo_1",
+   "ultimo_1_tira",
+   "ultimo_2",
+   "ultimo_2_tira",
+   "cuatro_minutos_fin",
+   "los_cuatro_minutos"
+  ],
+  "palabras": "el del gol, el de los 4 minutos.",
+  "nota": "cambiemos eso de los 4 minutos, nadie lo concoe asi, cambiemos esa parte del script"
+ }
+]

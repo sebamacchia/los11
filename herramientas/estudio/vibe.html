@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!--FUENTES-->
+<style>
+/* VIBE EDITOR simple (20/11): monitor + línea de tiempo. M = marca con nota en el segundo actual; las notas quedan
+   guardadas (borrador) hasta "Mandar todo a Claude". La versión con pistas sigue en /vibe/pistas. */
+:root { --bg: #0b0f0d; --panel: #121915; --panel2: #18211c; --fg: #e8ede9; --muted: #8b9a91; --line: #24302a;
+  --accent: #7ab37a; --rojo: #e0483a; --amarillo: #f7d648;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace; color-scheme: dark }
+* { box-sizing: border-box }
+html, body { height: 100% }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 14px/1.45 var(--sans); display: flex; flex-direction: column; overflow: hidden }
+button, select, textarea { font: inherit; color: inherit }
+button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; cursor: pointer }
+button:hover { border-color: var(--accent) }
+button.prim { background: var(--accent); color: #06100a; border-color: var(--accent); font-weight: 600 }
+button:disabled { opacity: .4; cursor: default }
+select, textarea { background: #080b09; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; color: var(--fg) }
+
+.barra { display: flex; gap: 10px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap }
+.barra h1 { font: 600 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; margin: 0 6px 0 0 }
+.barra h1 b { color: var(--rojo) }
+.pill { font: 12px var(--mono); padding: 3px 10px; border-radius: 20px; border: 1px solid var(--line); color: var(--muted) }
+.pill.on { color: #06100a; background: var(--accent); border-color: var(--accent) }
+.der { margin-left: auto; display: flex; gap: 8px; align-items: center }
+
+.cuerpo { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px }
+.monitor { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px 14px 8px }
+.pantalla { position: relative; flex: 1 1 auto; min-height: 0; background: #000; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center }
+.pantalla video { max-width: 100%; max-height: 100%; display: block }
+.pantalla .capa { position: absolute; inset: 0; pointer-events: none }
+.pantalla.apuntar { cursor: crosshair }
+.pantalla.apuntar .capa { pointer-events: auto; outline: 2px dashed var(--amarillo); outline-offset: -2px }
+.pin { position: absolute; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; border: 3px solid var(--amarillo);
+  background: #0008; box-shadow: 0 0 0 2px #000a; font: 600 11px var(--mono); display: grid; place-items: center; color: #fff }
+.transporte { display: flex; gap: 8px; align-items: center; padding-top: 8px }
+.tc { font: 600 15px var(--mono) } .tc small { color: var(--muted); font-weight: 400 }
+.ayuda { margin-left: auto; font: 11px var(--mono); color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end }
+
+/* notas */
+.lado { border-left: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0 }
+.lado-cab { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px }
+.lado-cab h2 { font: 600 11px var(--mono); letter-spacing: .08em; text-transform: uppercase; margin: 0; color: var(--muted) }
+#bTodo { width: 100%; padding: 9px; font-size: 14px }
+.lista { flex: 1 1 auto; overflow-y: auto; padding: 10px 14px 30px }
+.nota { border: 1px solid var(--line); border-left: 4px solid var(--c); border-radius: 6px; padding: 7px 9px; margin-bottom: 7px; background: var(--panel); cursor: pointer }
+.nota:hover { border-color: var(--c) }
+.nota .meta { font: 11px var(--mono); color: var(--muted); display: flex; gap: 8px; align-items: center }
+.nota .meta b { color: var(--c) }
+.nota .txt { white-space: pre-wrap; margin-top: 2px }
+.nota .acc { margin-left: auto; display: flex; gap: 2px }
+.nota .acc button { background: none; border: 0; padding: 0 4px; color: var(--muted) }
+.nota .acc button:hover { color: var(--fg) }
+.nota.mandada { opacity: .6; background: transparent }
+.nota.mandada .meta::after { content: attr(data-estado); margin-left: auto; color: var(--accent) }
+.resp { margin: -3px 0 8px 14px; border-left: 3px solid var(--accent); background: #10241a; border-radius: 6px; padding: 6px 9px; font-size: 13px; white-space: pre-wrap }
+.sep { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 8px }
+.vacio { color: var(--muted); font-size: 13px; line-height: 1.6 }
+
+/* línea de tiempo */
+.linea { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--panel); padding: 8px 14px 12px; user-select: none }
+.pista { position: relative; height: 92px; cursor: pointer }
+.regla { position: absolute; left: 0; right: 0; top: 0; height: 18px; font: 10px var(--mono); color: var(--muted) }
+.regla span { position: absolute; top: 2px; border-left: 1px solid #344238; padding-left: 3px; height: 16px }
+.tira { position: absolute; left: 0; right: 0; top: 20px; height: 52px; border-radius: 4px; overflow: hidden; background: #000; display: flex }
+.tira img { height: 100%; flex: 1 1 0; min-width: 0; object-fit: cover; opacity: .85 }
+.cortes { position: absolute; left: 0; right: 0; top: 20px; height: 52px; pointer-events: none }
+.cortes div { position: absolute; top: 0; bottom: 0; border-left: 2px solid #000c }
+.marcas { position: absolute; left: 0; right: 0; top: 72px; height: 20px }
+.mk { position: absolute; top: 3px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: var(--c); border: 2px solid #000; cursor: pointer }
+.mk.mandada { opacity: .4 }
+.mk.nueva { background: #fff }
+.mkl { position: absolute; top: 20px; bottom: 20px; width: 0; border-left: 1px dashed var(--c); pointer-events: none; opacity: .7 }
+.cabezal { position: absolute; top: 16px; bottom: 16px; width: 2px; margin-left: -1px; background: var(--rojo); pointer-events: none; z-index: 3 }
+.cabezal::before { content: ""; position: absolute; top: -6px; left: -5px; border: 6px solid transparent; border-top-color: var(--rojo) }
+.hover { position: absolute; top: 20px; height: 52px; width: 1px; background: #fff6; pointer-events: none; display: none }
+.ahora { font: 12px var(--mono); color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ahora i { color: var(--amarillo); font-style: normal }
+
+/* ventanita de nota */
+.pop { position: fixed; z-index: 20; width: 380px; background: var(--panel2); border: 1px solid #3a4a40; border-radius: 10px;
+  box-shadow: 0 12px 40px #000b; padding: 10px; display: none; flex-direction: column; gap: 8px }
+.pop.vis { display: flex }
+.pop .cab { font: 12px var(--mono); color: var(--muted); display: flex; gap: 8px; align-items: center }
+.pop .cab b { color: var(--fg) }
+.pop textarea { width: 100%; min-height: 74px; resize: vertical }
+.tipos { display: flex; gap: 5px; flex-wrap: wrap }
+.tipos button { font-size: 12px; padding: 2px 8px; border-left: 4px solid var(--c) }
+.tipos button.on { background: var(--c); color: #06100a; border-color: var(--c) }
+.pop .fila { display: flex; gap: 8px; align-items: center }
+.pop .fila .ayuda { margin: 0 0 0 auto }
+#bPin.on { border-color: var(--amarillo); color: var(--amarillo) }
+@media (max-width: 900px) { .cuerpo { grid-template-columns: 1fr } .lado { display: none } }
+</style>
+</head>
+<body>
+<div class="barra">
+  <h1>LOS 11 · <b>Vibe Editor</b></h1>
+  <select id="selP" autocomplete="off"></select>
+  <select id="selC" autocomplete="off"></select>
+  <div class="der">
+    <span class="pill" id="escucha">Claude is not listening</span>
+    <a href="/vibe/pistas" class="pill" style="text-decoration:none" title="the version with every track">tracks view</a>
+  </div>
+</div>
+
+<div class="cuerpo">
+  <div class="monitor">
+    <div class="pantalla" id="pantalla">
+      <video id="vid" preload="auto" playsinline></video>
+      <div class="capa" id="capa"></div>
+    </div>
+    <div class="transporte">
+      <button id="bPlay">▶</button>
+      <button id="bVel" title="speed">1×</button>
+      <span class="tc" id="tc">0:00.0</span>
+      <button class="prim" id="bMarca" title="mark this second and write a note">＋ Mark <kbd>M</kbd></button>
+      <div class="ayuda"><span><kbd>space</kbd> play</span><span><kbd>←</kbd><kbd>→</kbd> 1 s</span><span><kbd>,</kbd><kbd>.</kbd> frame</span><span><kbd>M</kbd> mark</span></div>
+    </div>
+  </div>
+  <div class="lado">
+    <div class="lado-cab">
+      <h2>Notes</h2>
+      <button class="prim" id="bTodo" disabled>Send all to Claude</button>
+    </div>
+    <div class="lista" id="lista"></div>
+  </div>
+</div>
+
+<div class="linea">
+  <div class="pista" id="pista">
+    <div class="regla" id="regla"></div>
+    <div class="tira" id="tira"></div>
+    <div class="cortes" id="cortes"></div>
+    <div class="marcas" id="marcas"></div>
+    <div class="hover" id="hover"></div>
+    <div class="cabezal" id="cabezal"></div>
+  </div>
+  <div class="ahora" id="ahora"></div>
+</div>
+
+<div class="pop" id="pop">
+  <div class="cab"><b id="popT">0:00.0</b><span id="popPieza"></span><button id="popX" style="margin-left:auto;background:none;border:0;color:var(--muted)">✕</button></div>
+  <textarea id="popTexto" placeholder="Anything: script, delivery, picture, music, sound effects…"></textarea>
+  <div class="tipos" id="tipos"></div>
+  <div class="fila">
+    <button id="bPin" title="mark a spot on the picture">📍 Spot on picture</button>
+    <span class="ayuda"><kbd>Enter</kbd> save · <kbd>⇧Enter</kbd> new line · <kbd>Esc</kbd></span>
+    <button class="prim" id="popOk">Save</button>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const vid = $("#vid");
+const TIPOS = [["general", "Anything", "#b8c4bc"], ["guion", "Script", "#f7d648"], ["voz", "Delivery", "#ff8a3d"],
+  ["animacion", "Picture", "#6fb6ff"], ["musica", "Music", "#c38cff"], ["sfx", "SFX", "#5fd3b0"]];
+const COL = Object.fromEntries(TIPOS.map(t => [t[0], t[2]]));
+const NOM = Object.fromEntries(TIPOS.map(t => [t[0], t[1]]));
+NOM.general = "Note";
+const qs = new URLSearchParams(location.search);
+let P = qs.get("p"), C = qs.get("c"), M = null, conv = null, mtimeM = -1, mtimeConv = -1, videoV = -1;
+let edit = null;     // nota abierta: {t, tipo, x, y, id (si se edita una guardada)}
+let apuntar = false;
+
+const fmt = t => { t = Math.max(0, t || 0); const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(1).padStart(4, "0")}`; };
+const api = (u, o) => fetch(u, o).then(r => r.json());
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dur = () => M ? M.dur : (vid.duration || 1);
+const xDe = t => (t / dur()) * 100 + "%";
+
+// ── carga
+async function iniciar() {
+  const ps = await api("/api/proyectos");
+  $("#selP").innerHTML = ps.map(p => `<option>${p}</option>`).join("");
+  if (!P) P = ps.includes("argentina-1986") ? "argentina-1986" : ps[0];
+  $("#selP").value = P;
+  TIPOS.forEach(([k, n, c]) => {
+    const b = document.createElement("button");
+    b.textContent = n; b.dataset.t = k; b.style.setProperty("--c", c);
+    b.onclick = () => ponerTipo(k);
+    $("#tipos").appendChild(b);
+  });
+  await cargarCortes();
+  setInterval(refrescar, 3000);
+}
+async function cargarCortes() {
+  const cs = await api(`/api/sala/cortes?p=${P}`);
+  $("#selC").innerHTML = cs.map(c => `<option value="${c.corte}">${esc(c.titulo)}</option>`).join("");
+  if (!cs.length) { $("#lista").innerHTML = `<div class="vacio">This project has no mixed chapters yet.</div>`; return; }
+  if (!C || !cs.some(c => c.corte === C)) C = cs[0].corte;
+  $("#selC").value = C;
+  await refrescar(true);
+  if (qs.get("t")) ir(+qs.get("t"));
+}
+$("#selP").onchange = e => { P = e.target.value; C = null; cargarCortes(); guardarUrl(); };
+$("#selC").onchange = e => { C = e.target.value; M = null; conv = null; mtimeM = mtimeConv = -1; cerrar(); guardarUrl(); refrescar(true); };
+function guardarUrl() { history.replaceState(null, "", `?p=${P}&c=${C}`); }
+
+async function refrescar(forzar) {
+  if (!C) return;
+  const pc = C, d = await api(`/api/sala?p=${P}&c=${pc}`);
+  if (d.error || pc !== C) return;
+  $("#escucha").textContent = d.escucha ? "Claude is listening" : "Claude is not listening";
+  $("#escucha").classList.toggle("on", d.escucha);
+  if (forzar || d.mtime_m !== mtimeM) {
+    const t = vid.currentTime || 0, nuevo = !M || M.corte !== d.m.corte || d.m.video_v !== videoV;
+    M = d.m; mtimeM = d.mtime_m; videoV = M.video_v;
+    if (nuevo) { vid.src = `/p/${P}/${M.video}?v=${M.video_v}`; ir(t); }
+    dibujarLinea();
+  }
+  if (forzar || d.mtime_conv !== mtimeConv) { conv = d.conv; mtimeConv = d.mtime_conv; pintarNotas(); }
+  contar();
+}
+
+// ── transporte
+function ir(t) {
+  t = Math.max(0, Math.min(dur(), t));
+  if (vid.readyState < 1) return vid.addEventListener("loadedmetadata", () => { vid.currentTime = t; }, { once: true });
+  vid.currentTime = t;
+}
+$("#bPlay").onclick = () => vid.paused ? vid.play() : vid.pause();
+vid.addEventListener("play", () => $("#bPlay").textContent = "❚❚");
+vid.addEventListener("pause", () => $("#bPlay").textContent = "▶");
+const VELS = [1, 0.5, 0.25];
+$("#bVel").onclick = () => { vid.playbackRate = VELS[(VELS.indexOf(vid.playbackRate) + 1) % VELS.length]; $("#bVel").textContent = vid.playbackRate + "×"; };
+
+const piezaEn = t => M && [...M.piezas].reverse().find(p => p.inicio <= t + 1e-3);
+function capasEn(t) {
+  const p = piezaEn(t);
+  return p ? p.capas.filter(c => p.inicio + c.inicio <= t && t < p.inicio + c.fin).map(c => c.nombre) : [];
+}
+function palabrasEn(t, r = 1.6) {   // lo que dice el narrador alrededor de t
+  if (!M) return "";
+  const out = [];
+  for (const v of M.voces) for (const w of v.palabras || []) {
+    const a = v.inicio + w.t0;
+    if (a >= t - r && a <= t + r) out.push(w.w);
+  }
+  return out.join(" ");
+}
+const tramoEn = t => M?.tramos && [...M.tramos].reverse().find(x => x.inicio <= t + 1e-3);
+function tick() {
+  const t = vid.currentTime;
+  $("#tc").innerHTML = `${fmt(t)} <small>/ ${fmt(dur())}</small>`;
+  $("#cabezal").style.left = xDe(t);
+  if (M) {
+    const p = piezaEn(t), dice = palabrasEn(t, 1.2);
+    const tr = tramoEn(t);
+    $("#ahora").innerHTML = `${tr ? `<b style="color:var(--fg)">${esc(tr.titulo)}</b> · ` : ""}${esc(p?.nombre || "")}${dice ? ` · <i>«${esc(dice)}»</i>` : ""}`;
+  }
+  pintarPins();
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+// ── línea de tiempo: regla + tira de cuadros + cortes de pieza + marcas
+function dibujarLinea() {
+  const D = M.dur, paso = D > 600 ? 60 : D > 240 ? 30 : D > 90 ? 10 : 5;
+  let r = "";
+  for (let s = 0; s < D; s += paso) r += `<span style="left:${xDe(s)}">${fmt(s).replace(/\.\d$/, "")}</span>`;
+  $("#regla").innerHTML = r;
+  const n = Math.max(8, Math.min(M.tramos ? 80 : 40, Math.round($("#pista").clientWidth / 90)));
+  $("#tira").innerHTML = Array.from({ length: n }, (_, i) =>
+    `<img loading="lazy" src="/api/cuadro?p=${P}&ruta=${encodeURIComponent(M.video)}&t=${((i + 0.5) * D / n).toFixed(1)}">`).join("");
+  $("#cortes").innerHTML = M.tramos   // video completo: una raya por capítulo con su número
+    ? M.tramos.slice(1).map(x => `<div style="left:${xDe(x.inicio)};border-left:2px solid var(--amarillo)" title="${esc(x.titulo)}"></div>`).join("")
+    : M.piezas.slice(1).map(p => `<div style="left:${xDe(p.inicio)}" title="${esc(p.nombre)}"></div>`).join("");
+  dibujarMarcas();
+}
+function tDeX(e) { const r = $("#pista").getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * dur(); }
+let arrastrando = false;
+$("#pista").addEventListener("mousedown", e => { if (e.target.classList.contains("mk")) return; arrastrando = true; ir(tDeX(e)); });
+window.addEventListener("mousemove", e => {
+  if (arrastrando) ir(tDeX(e));
+  const r = $("#pista").getBoundingClientRect(), h = $("#hover");
+  const dentro = e.clientY >= r.top && e.clientY <= r.bottom && e.clientX >= r.left && e.clientX <= r.right;
+  h.style.display = dentro ? "block" : "none";
+  if (dentro) { h.style.left = (e.clientX - r.left) + "px"; h.title = fmt(tDeX(e)); }
+});
+window.addEventListener("mouseup", () => arrastrando = false);
+window.addEventListener("resize", () => { if (M) dibujarLinea(); if (edit) ubicarPop(); });
+
+// ── notas
+function misNotas() {
+  const out = [];
+  if (!conv) return out;
+  for (const [h, msgs] of Object.entries(conv.hilos)) msgs.forEach((m, i) => {
+    if (m.de !== "humano") return;
+    const resp = msgs.slice(i + 1).find(x => x.de === "claude");
+    out.push({ ...m, hilo: h, resp });
+  });
+  return out.sort((a, b) => (a.t ?? 0) - (b.t ?? 0));
+}
+function dibujarMarcas() {
+  if (!M) return;
+  let h = "";
+  for (const m of misNotas()) if (m.t != null) {
+    const c = COL[m.columna] || COL.general;
+    h += `<div class="mkl" style="left:${xDe(m.t)};--c:${c}"></div><div class="mk ${m.borrador ? "" : "mandada"}" data-id="${m.id}" style="left:${xDe(m.t)};--c:${c}" title="${fmt(m.t)} · ${esc(m.texto)}"></div>`;
+  }
+  if (edit && !edit.id) h += `<div class="mk nueva" style="left:${xDe(edit.t)}"></div>`;
+  $("#marcas").innerHTML = h;
+  $("#marcas").querySelectorAll(".mk[data-id]").forEach(d => d.onmousedown = e => { e.stopPropagation(); abrirNota(d.dataset.id); });
+}
+function pintarNotas() {
+  const ns = misNotas(), borr = ns.filter(m => m.borrador), mand = ns.filter(m => !m.borrador).reverse();
+  const tarjeta = m => {
+    const c = COL[m.columna] || COL.general;
+    const estado = m.resp ? "answered" : "sent";
+    return `<div class="nota ${m.borrador ? "" : "mandada"}" data-id="${m.id}" data-t="${m.t ?? ""}" data-estado="${estado}" style="--c:${c}">
+      <div class="meta"><b>${esc(NOM[m.columna] || m.columna)}</b>${m.t != null ? `<span>${fmt(m.t)}</span>` : ""}${m.x != null ? "<span>📍</span>" : ""}
+      ${m.borrador ? `<span class="acc"><button data-a="editar" title="edit">✎</button><button data-a="borrar" title="delete">✕</button></span>` : ""}</div>
+      <div class="txt">${esc(m.texto)}</div></div>${m.resp ? `<div class="resp">${esc(m.resp.texto)}</div>` : ""}`;
+  };
+  let h = borr.length ? borr.map(tarjeta).join("")
+    : `<div class="vacio">Watch the video and whenever something feels off press <kbd>M</kbd>: a mark drops on that second and you write a note (about anything). Make as many as you like, then <b>Send all to Claude</b>.</div>`;
+  if (mand.length) h += `<div class="sep">Sent</div>` + mand.map(tarjeta).join("");
+  $("#lista").innerHTML = h;
+  $("#lista").querySelectorAll(".nota").forEach(d => d.onclick = e => {
+    const a = e.target.dataset.a;
+    if (a === "borrar") return borrar(d.dataset.id);
+    if (a === "editar") return abrirNota(d.dataset.id);
+    if (d.dataset.t !== "") { vid.pause(); ir(+d.dataset.t); }
+  });
+  dibujarMarcas();
+}
+function contar() {
+  const n = misNotas().filter(m => m.borrador).length;
+  api(`/api/sala/borradores?p=${P}`).then(b => {
+    const tot = Array.isArray(b) ? b.length : n, otros = tot - n;
+    $("#bTodo").disabled = !tot;
+    $("#bTodo").textContent = tot ? `Send all to Claude (${tot}${otros ? ` · ${otros} from other chapters` : ""})` : "Send all to Claude";
+  });
+}
+
+// ── ventanita
+function marcar() {
+  if (!M) return;
+  vid.pause();
+  edit = { t: +vid.currentTime.toFixed(2), tipo: "general", x: null, y: null };
+  $("#popTexto").value = "";
+  mostrarPop();
+}
+function abrirNota(id) {
+  const m = misNotas().find(x => x.id === id);
+  if (!m) return;
+  vid.pause(); if (m.t != null) ir(m.t);
+  if (!m.borrador) return;
+  edit = { id: m.id, g: `sala_${m.corte || C}`, t: m.t, tipo: m.columna || "general", x: m.x ?? null, y: m.y ?? null };
+  $("#popTexto").value = m.texto;
+  mostrarPop();
+}
+function mostrarPop() {
+  $("#popT").textContent = fmt(edit.t);
+  $("#popPieza").textContent = [tramoEn(edit.t)?.titulo, piezaEn(edit.t)?.nombre].filter(Boolean).join(" · ");
+  ponerTipo(edit.tipo);
+  ponerApuntar(false);
+  $("#pop").classList.add("vis");
+  ubicarPop();
+  dibujarMarcas();
+  setTimeout(() => $("#popTexto").focus(), 0);
+}
+function ubicarPop() {
+  const r = $("#pista").getBoundingClientRect(), p = $("#pop");
+  const x = r.left + (edit.t / dur()) * r.width;
+  p.style.left = Math.max(10, Math.min(innerWidth - p.offsetWidth - 10, x - p.offsetWidth / 2)) + "px";
+  p.style.top = (r.top - p.offsetHeight - 10) + "px";
+}
+function cerrar() { edit = null; ponerApuntar(false); $("#pop").classList.remove("vis"); dibujarMarcas(); }
+function ponerTipo(k) { if (edit) edit.tipo = k; document.querySelectorAll("#tipos button").forEach(b => b.classList.toggle("on", b.dataset.t === k)); }
+function ponerApuntar(v) { apuntar = v; $("#pantalla").classList.toggle("apuntar", v); $("#bPin").classList.toggle("on", v || edit?.x != null); }
+$("#bPin").onclick = () => { if (edit?.x != null && !apuntar) { edit.x = edit.y = null; ponerApuntar(false); } else ponerApuntar(!apuntar); };
+$("#capa").addEventListener("mousedown", e => {
+  if (!apuntar || !edit) return;
+  const a = areaVideo(), r = $("#pantalla").getBoundingClientRect();
+  edit.x = +Math.max(0, Math.min(1, (e.clientX - r.left - a.x) / a.w)).toFixed(3);
+  edit.y = +Math.max(0, Math.min(1, (e.clientY - r.top - a.y) / a.h)).toFixed(3);
+  ponerApuntar(false); $("#bPin").classList.add("on"); $("#popTexto").focus();
+});
+function areaVideo() {
+  const r = $("#pantalla").getBoundingClientRect(), vw = vid.videoWidth || 16, vh = vid.videoHeight || 9;
+  const k = Math.min(r.width / vw, r.height / vh), w = vw * k, h = vh * k;
+  return { x: (r.width - w) / 2, y: (r.height - h) / 2, w, h };
+}
+function pintarPins() {
+  const a = areaVideo(), t = vid.currentTime;
+  let h = "";
+  for (const m of misNotas()) if (m.x != null && (!edit || m.id !== edit.id) && Math.abs((m.t ?? -99) - t) < 1)
+    h += `<div class="pin" style="left:${a.x + m.x * a.w}px;top:${a.y + m.y * a.h}px;border-color:${COL[m.columna] || COL.general}"></div>`;
+  if (edit?.x != null) h += `<div class="pin" style="left:${a.x + edit.x * a.w}px;top:${a.y + edit.y * a.h}px;border-color:#fff">+</div>`;
+  if ($("#capa").innerHTML !== h) $("#capa").innerHTML = h;
+}
+async function guardar() {
+  const texto = $("#popTexto").value.trim();
+  if (!texto) return $("#popTexto").focus();
+  const e = edit;
+  const d = { borrador: true, texto, tipo: e.tipo, pieza: piezaEn(e.t)?.nombre, t: e.t, x: e.x, y: e.y,
+    elemento: capasEn(e.t).slice(-3).join(", "), palabras: palabrasEn(e.t) };
+  $("#popOk").disabled = true;
+  const r = await api(`/api/sala/nota?p=${P}&c=${C}`, { method: "POST", body: JSON.stringify(d) });
+  if (!r.error && e.id) await api(`/api/sala/borrar?p=${P}&g=${e.g}`, { method: "POST", body: JSON.stringify({ id: e.id }) });
+  $("#popOk").disabled = false;
+  if (r.error) return alert(r.error);
+  cerrar();
+  mtimeConv = -1; refrescar();
+}
+const gDe = id => `sala_${misNotas().find(m => m.id === id)?.corte || C}`;
+async function borrar(id) {
+  await api(`/api/sala/borrar?p=${P}&g=${gDe(id)}`, { method: "POST", body: JSON.stringify({ id }) });
+  mtimeConv = -1; refrescar();
+}
+$("#popOk").onclick = guardar;
+$("#popX").onclick = cerrar;
+$("#bMarca").onclick = marcar;
+$("#bTodo").onclick = async () => {
+  $("#bTodo").disabled = true;
+  const r = await api(`/api/sala/enviar?p=${P}`, { method: "POST", body: "{}" });
+  $("#bTodo").textContent = `Sent ${r.enviadas} ✓`;
+  mtimeConv = -1; setTimeout(refrescar, 1200);
+};
+
+// ── teclado
+document.addEventListener("keydown", e => {
+  if (e.target === $("#popTexto")) {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); guardar(); }
+    else if (e.key === "Escape") cerrar();
+    return;
+  }
+  if (["TEXTAREA", "INPUT", "SELECT"].includes(e.target.tagName) || e.metaKey || e.ctrlKey) return;
+  if (e.key === "Escape") return cerrar();
+  if (e.key === " ") { e.preventDefault(); vid.paused ? vid.play() : vid.pause(); }
+  else if (e.key === "ArrowLeft") ir(vid.currentTime - (e.shiftKey ? 5 : 1));
+  else if (e.key === "ArrowRight") ir(vid.currentTime + (e.shiftKey ? 5 : 1));
+  else if (e.key === ",") ir(vid.currentTime - 1 / 30);
+  else if (e.key === ".") ir(vid.currentTime + 1 / 30);
+  else if (e.key === "m" || e.key === "M") { e.preventDefault(); marcar(); }
+});
+iniciar();
+</script>
+</body>
+</html>

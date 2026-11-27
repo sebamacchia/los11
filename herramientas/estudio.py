@@ -130,10 +130,10 @@ class H(BaseHTTPRequestHandler):
                 cab = (LEMO / "src" / "cabecera.html").read_text()
                 fuentes_g = next(l for l in cab.splitlines() if "fonts.googleapis.com/css2" in l)
                 return self.responder((APP / "mesa.html").read_text().replace("<!--FUENTES-->", fuentes_g), "text/html; charset=utf-8")
-            if ruta in ("/vibe", "/sala"):
+            if ruta in ("/vibe", "/vibe/pistas", "/sala"):    # /vibe = simple (monitor + línea + M); /vibe/pistas = la de pistas
                 cab = (LEMO / "src" / "cabecera.html").read_text()
                 fuentes_g = next(l for l in cab.splitlines() if "fonts.googleapis.com/css2" in l)
-                return self.responder((APP / "sala.html").read_text().replace("<!--FUENTES-->", fuentes_g), "text/html; charset=utf-8")
+                return self.responder((APP / ("vibe.html" if ruta == "/vibe" else "sala.html")).read_text().replace("<!--FUENTES-->", fuentes_g), "text/html; charset=utf-8")
             if ruta == "/api/sala/borradores":
                 return self.responder(mesa.borradores(q["p"]))
             if ruta == "/api/sala/cortes":

@@ -1,3 +1,58 @@
 {
-  "hilos": {}
+  "hilos": {
+    "p3_1": [
+      {
+        "id": "c63e7d16e8",
+        "de": "humano",
+        "texto": "no cambies el backfround en cada capitulo, no queda bien, mantene en todos los del primer capitulo mejor",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:13:11",
+        "t": 5.26,
+        "elemento": "clip_salida_corea, primer_partido",
+        "palabras": "Primer partido, en el Estadio Olímpico Universitario,",
+        "enviada": "2026-11-20 13:13:13",
+        "respondido": true
+      },
+      {
+        "id": "b80050e4d3",
+        "de": "claude",
+        "texto": "Agreed. From now on every chapter uses chapter 1's cream paper and scissor cut. Chapters 2–9 still had the old per-chapter papers and frames (graph paper, tape, etc.) because they hadn't been re-mixed since that was dropped. I'm re-rendering all of them now with chapter 1's look, plus their title cards, and re-mixing parts 3–10. I'll let you know when it's in the Vibe Editor.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:19:32"
+      }
+    ],
+    "p3_2": [
+      {
+        "id": "bffde3ec48",
+        "de": "humano",
+        "texto": "lo mismo las canchas, deja el estlo de corte del cap 1\ntodos los capitulos igual, lo unico que tene sque hacer es hacerlo mas dinamico, cambiarde fotos rapido porner mas de una etc",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:14:13",
+        "t": 19.87,
+        "elemento": "gol_valdano, m31",
+        "palabras": "ganó 3 a 1. Dos goles de Jorge Valdano.",
+        "enviada": "2026-11-20 13:14:14",
+        "respondido": true
+      },
+      {
+        "id": "b65898c101",
+        "de": "claude",
+        "texto": "Got it: same pitch frames and the same cut as chapter 1, in every chapter. That's in the re-render that's running now. Once you've seen it, I'll do the 'more dynamic' pass: faster photo changes and several photos on screen at once. Tell me whether to start with chapter 2 or go through them all.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:19:32"
+      },
+      {
+        "id": "c8d0d85068",
+        "de": "claude",
+        "texto": "Chapter 2 is now more dynamic and on chapter 1's paper and cut (part 3 re-mixed, it's in the Vibe Editor). Korea: two real photos of Diego being kicked come in fast, on 'Diego' and on 'lo patearon', on top of the clip. The title '11 faltas en 90 minutos' is gone; the tally marks already say it. 3-1: Valdano's photo comes in while his goal is still playing, and Ruggeri's right after. Italy: the 'ALTOBELLI · PENAL', 'CASI SIN ÁNGULO' and 'DE ZURDA' text is gone; instead the photo of Diego's shot comes in on 'de zurda'. Bulgaria: next to the table, the photo of Valdano's header and Burruchaga celebrating (instead of the INVICTO stamp), and on 'todavía' Bilardo with Valdano, Borghi and Diego (instead of the TODAVÍA stamp).",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:28:55"
+      }
+    ]
+  }
 }

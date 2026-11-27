@@ -39,7 +39,13 @@ genera voz, efectos y música con ElevenLabs y monta todo con ffmpeg + Pillow. R
   sincroniza (baja mensajes, sube previews), no queda expuesta. Etapas: Mesa online → sala del director tipo Premiere
   (pistas V/narración/música/efectos/notas + bandeja de lo disponible) → piezas del Estudio. Falta que el usuario diga:
   cómo publica en Hostinger (git o FTP), una contraseña o una por persona, y si Claude contesta solo con límites.
-- **VIBE EDITOR (17/11, antes "Sala")**: http://localhost:8770/vibe (mismo servidor del Estudio; /sala también anda). Sala de edición del director para los capítulos en
+- **VIBE EDITOR (17/11, antes "Sala")**: desde 20/11 http://localhost:8770/vibe es la versión SIMPLE (`herramientas/estudio/vibe.html`):
+  monitor + línea de tiempo con cuadros; **M** = marca en el segundo actual + nota de cualquier tipo (opcional 📍 en la imagen),
+  se guardan como borrador y "Mandar todo a Claude" las manda juntas (cada nota trae t, pieza, capas y palabras del narrador en ese segundo).
+  La versión con pistas quedó en http://localhost:8770/vibe/pistas (y /sala).
+  Interfaz en inglés (20/11). Opción "Full video" (corte virtual `completo`, sala.py): pega los capítulos en
+  `salida/graficos/<p>_completo_vibe.mp4` (se rehace solo si cambió uno); cada nota se guarda en el capítulo de ese segundo
+  (`sala_<corte>.json`, `t` local + `t_completo`), así que se responde igual que siempre. Sala de edición del director para los capítulos en
   carpeta, pensada para reemplazar FilmCraft en las correcciones: video + pistas sincronizadas (piezas con miniatura, narración
   palabra por palabra, música, cada SFX con su nombre y el elemento que lo dispara, notas, y cada capa de animación con nombre),
   stems Voz/Música/SFX para silenciar por separado. El usuario toca algo (o arrastra sobre palabras, o marca 📍 en la imagen),
@@ -53,6 +59,8 @@ genera voz, efectos y música con ElevenLabs y monta todo con ffmpeg + Pillow. R
 - `herramientas/clips.py` — buscar/bajar videos de YouTube (yt-dlp con cookies de Chrome, autorizado por el usuario), hoja de contacto con tiempos, detectar cortes. Fuentes en `material/fuentes/` (+ `fuentes.txt`)
 - `herramientas/graficos.py` — intro animada del canal, placas de texto, marcador animado, zócalos (Pillow)
 - `herramientas/armar.py` — arma el video (ver docstring para todos los tipos de visual)
+- `herramientas/filmcraft_completo.py` (24/11) — FilmCraft del video COMPLETO de Argentina 86 (piezas con nombre + stems) para que el
+  usuario anote con MARCADORES (M + comentario); leerlos con `filmcraft-cli --project <fcproj> inspect sequence` (clave `markers`).
 - `herramientas/filmcraft.py` — pasa el video armado a un proyecto de FilmCraft (`salida/<archivo>.fcproj`) para editarlo a mano:
   V1 una pieza por visual, A1 voz, A2-A3 efectos, A4 música, C1 subtítulos. Se llama con `armar.py ... --filmcraft`
   (no pisa un .fcproj existente; `--forzar` lo rehace). FilmCraft está en /Applications y su CLI en `herramientas/filmcraft-cli/`
@@ -73,7 +81,7 @@ genera voz, efectos y música con ElevenLabs y monta todo con ffmpeg + Pillow. R
     rechazados ("horrible"). Siguiente: video a video en la nube (fal.ai, falta `FAL_KEY` en `.env`).
 - **CARPETA (16/11)** `herramientas/carpeta.py`: collage analógico estilo carpeta escolar (recortes a tijera con borde suave,
   texturas de `identidad/texturas/` hechas con Higgsfield, todo se apila sobre lo anterior, sello, tiza, VHS). Intro de Argentina 86:
-  `/usr/bin/python3 herramientas/carpeta.py 1986 proyectos/argentina-1986/salida/graficos/intro_1986.mp4 --capas`.
+  `herramientas/.venv/bin/python herramientas/carpeta.py 1986 proyectos/argentina-1986/salida/graficos/intro_1986.mp4 --capas`.
   **Entrega por CAPAS en FilmCraft** (pedido del usuario): `--capas` deja `<salida>_capas/` (una capa ProRes 4444 por elemento,
   `capas.json`, `sonidos/`) y `filmcraft.py capas <carpeta>` arma el .fcproj (una pista por elemento, voz, cada efecto suelto).
   Ante un cambio, rehacer SOLO esa capa: `--solo valderrama,pique`. Versiones nuevas del .fcproj (`_b`, `_c`...), nunca pisar.
@@ -135,10 +143,14 @@ genera voz, efectos y música con ElevenLabs y monta todo con ffmpeg + Pillow. R
     Varios goles seguidos: `goles_juntos()` = mosaico (el primero ocupa todo, al llegar el segundo se achica a un costado y
     sigue corriendo; 3 goles: dos arriba y uno abajo). Grillas de varias fotos/videos a la vez: se respetan.
     `"chico": True` en un elemento lo deja fuera del modo TV; `escena.tv = False` lo apaga en una pieza.
+  - 24/11 (notas FilmCraft): `jugada(..., nombres=False)` = sin tiras ni detalles sobre la cancha (pedido del usuario: no
+    repetir en la cancha lo que dice el narrador); placas de capítulo verdes (`PLACA_LISA = True` en carpeta.py).
+    Después de mezclar, correr `mezcla_parte2.py --parte N --manifiesto` para que el .sala.json (Vibe Editor y
+    filmcraft_completo.py) no quede viejo.
   - PENDIENTE (18/11 noche): nota del Vibe Editor en p5_1 "que lo visual complemente al narrador — APLICÁ ESTO PARA
     TODO": reemplazar los `titulo(...)` que repiten la narración por imágenes (diarios de la época, fotos, clips).
     Detalle en memoria (argentina86-pendientes). Renders en paralelo: ProcessPoolExecutor desde un archivo .py.
-  - VIDEO COMPLETO: `salida/argentina-1986_completo.mp4` (16:11, -14 LUFS) = intro + parte2..10 pegados con
+  - VIDEO COMPLETO: `salida/argentina-1986_completo.mp4` (15:55 al 24/11: relato completo de VH en p7_4 SIN video, radio + subtítulos, -14 LUFS; sin p6_3, p7_3, p10_7 — ver PARTES en mezcla_parte2.py; llamada con Tota sobre mapa: `mapa_llamada()`) = intro + parte2..10 pegados con
     `ffmpeg -f concat -c copy` (lista `salida/graficos/.concat_completo.txt`). Falta la revisión del usuario en el Vibe Editor.
 - **Sonidos libres** `herramientas/sonidos.py buscar|bajar` (Openverse, solo CC0 por defecto, crédito a creditos.txt) →
   `material/sonidos/`. Ubicación fina con la skill **real-sfx** (Clipwing, en ~/.claude/skills; hoja de cues de la intro en
@@ -162,9 +174,9 @@ genera voz, efectos y música con ElevenLabs y monta todo con ffmpeg + Pillow. R
 - **NOTA EDITORIAL DE LOS 11 (18/11, para todo):** el narrador dice algo y la imagen ACOMPAÑA con algo que lo complementa
   (diario de la época, foto, clip); no repetir en texto lo que dice, salvo un dato clave. Fotos variadas y reales de los
   jugadores (nada de `cara()` zoomeada y pixelada fuera de las alineaciones). Sellos de minuto chicos (tam 76).
-- **Papel por capítulo (18/11)**: `TEMAS`/`TEMA_CAP` en carpeta_doc.py + `herramientas/marcos.py`: crema+tijera,
-  cuadriculado+cinta, kraft+esquineros, cartulina oscura+dentado (Malvinas, la final; tinta crema), diario+copia de
-  laboratorio. Propuesta aprobada: `proyectos/argentina-1986/salida/propuesta_papeles.jpg`.
+- **Fondo (19/11 FINAL): papel CREMA (papel_vox) en todo el video + tijera** (probados y rechazados el 19/11: fondo liso del color de la imagen/negro y verde cancha — `FONDO_LISO`, `VERDE_CANCHA`, `PLACA_LISA` en carpeta_doc.py/carpeta.py, apagados). Antes, papel por capítulo (18/11): `TEMAS`/`TEMA_CAP` en carpeta_doc.py + `herramientas/marcos.py`: crema,
+  cuadriculado, kraft, cartulina oscura (Malvinas, la final; tinta crema), diario. Recorte SIEMPRE la tijera de siempre
+  (19/11: esquineros y dentado "awful", "no hace falta un estilo de todo en cada capítulo"; marcos.py sin usar). Propuesta: `proyectos/argentina-1986/salida/propuesta_papeles.jpg`.
 - Fotos enteras, con negro a los costados si son verticales. Nada de Ken Burns automático; desde 14/11 SÍ zoom/paneo con intención (hacia el detalle que se nombra) con el tipo "doc" (herramientas/documental.py).
 - Estambul (14/11): no abrir con goles; empezar con el entretiempo, la tensión y las tribunas.
 - Hook primero (cold open, sin saludo), DESPUÉS la intro animada del canal (~3 s).

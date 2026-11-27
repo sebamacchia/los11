@@ -1,3 +1,132 @@
 {
-  "hilos": {}
+  "hilos": {
+    "p2_1": [
+      {
+        "id": "4556ae8c29",
+        "de": "humano",
+        "texto": "aca pongamos una mejor imagen del monumetla en esa epoca, que es esa imagen finita?, no esta buena",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 10:10:03",
+        "t": 11.86,
+        "elemento": "fecha, tribuna_river, lugar",
+        "palabras": "de River. Última fecha de la eliminatoria.",
+        "t_completo": 71.69,
+        "enviada": "2026-11-20 10:10:31",
+        "respondido": true
+      },
+      {
+        "id": "fe58080a66",
+        "de": "claude",
+        "texto": "Changed: the thin strip is gone. Now it's the whole Monumental of that era, packed, with the athletics track (press photo, credited in creditos.txt). It isn't from the Peru match itself: the only photo of that match I found has a watermark. Chapter 1 re-mixed.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 10:15:29"
+      }
+    ],
+    "p2_2": [
+      {
+        "id": "b05122c6a7",
+        "de": "humano",
+        "texto": "aca hay un corte indeseable, se va la imagen de la cancha",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:01:27",
+        "t": 16.36,
+        "palabras": "Con un empate, Argentina iba",
+        "enviada": "2026-11-20 13:02:45",
+        "respondido": true
+      },
+      {
+        "id": "e3a7e69292",
+        "de": "humano",
+        "texto": "no se ven los goles de peru, no se ve que la pelota entra al arco",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:02:02",
+        "t": 27.55,
+        "elemento": "gol_velasquez_marcador, gol_barbadillo, gol_barbadillo_marcador",
+        "palabras": "y Barbadillo, 2 a 1.",
+        "enviada": "2026-11-20 13:02:45",
+        "respondido": true
+      },
+      {
+        "id": "98ff2a622c",
+        "de": "claude",
+        "texto": "Fixed both. (1) The cut at 'Con un empate': p2_2's first clip only appeared 0.7 s in and faded up from the paper. Now it starts on frame 0 and carries on the same shot where p2_1 left it, so there's no cut. (2) Peru's goals: the Velásquez clip was the live free-kick shot, which never shows the goal, so it's now the wide replay (the cross and the header into the net). The Barbadillo clip started about a second after the ball went in, so it now starts at the approach and you see the shot go in. Both run at normal speed so the goal fits before the next one arrives. Part 2 is re-mixed.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:09:45"
+      }
+    ],
+    "p2_3": [
+      {
+        "id": "0e8c0f1837",
+        "de": "humano",
+        "texto": "nuevamente este corte a nada, revisemos eso, que cada clip continue el que viene",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:02:43",
+        "t": 34.66,
+        "elemento": "gol_gareca",
+        "palabras": "afuera. Pasarela le pega,",
+        "enviada": "2026-11-20 13:02:45",
+        "respondido": true
+      },
+      {
+        "id": "95faed780b",
+        "de": "claude",
+        "texto": "Fixed. Same cause as at the start of p2_2: the Gareca clip faded up from the paper. I made it a rule for the whole video: when a piece opens with a clip, it's there from frame 0 with no fade, so clip cuts straight to clip. The other chapters will get this when they're next rendered. Tell me if you want them all re-rendered now.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:09:45"
+      }
+    ],
+    "p2_4": [
+      {
+        "id": "d1c5b359d9",
+        "de": "humano",
+        "texto": "pone una mejor foto de ese jugador papu",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:10:53",
+        "t": 62.84,
+        "elemento": "critico2, critico2_nombre, cita2",
+        "palabras": "por jugar en la selección. Y el presidente Alfonsín",
+        "enviada": "2026-11-20 13:12:19",
+        "respondido": true
+      },
+      {
+        "id": "b809f65b8f",
+        "de": "claude",
+        "texto": "Done. Giusti now has a real photo in Independiente's red 'mita' shirt. That's the club that booed him, so it matches what the narrator says. The label reads RICARDO GIUSTI · INDEPENDIENTE.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:19:00"
+      }
+    ],
+    "p2_7": [
+      {
+        "id": "29919d13d4",
+        "de": "humano",
+        "texto": "aca me gustava mas lo que estaba antes, esa foto de pasarela con la copa esta beuna perod epues pone la que esta con el diego y tienen gorros mexicanos y me gustaba mas la animacion del cuerpor cn lo de montezuma",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:11:53",
+        "t": 115.38,
+        "elemento": "passarella_78",
+        "palabras": "Y había un problema más. El otro gran líder del plantel,",
+        "enviada": "2026-11-20 13:12:19",
+        "respondido": true
+      },
+      {
+        "id": "3699c23c0b",
+        "de": "claude",
+        "texto": "Done. Passarella with the '78 Cup stays at the start (capitán campeón del 78). On 'Daniel Passarella' it moves to the photo with Diego in the Mexican sombreros, with the ENFERMO stamp. After that the old body animation is back: intestines, the medical report, Moctezuma, DIARREA and DESHIDRATACIÓN. The photo with the doctors is gone. The ending is unchanged (El Gráfico cover, Diego as captain, the Giuliano bathtub).",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 13:19:00"
+      }
+    ]
+  }
 }

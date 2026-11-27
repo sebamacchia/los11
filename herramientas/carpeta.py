@@ -1028,7 +1028,7 @@ def medio_1986(parte, salida, capas=False, solo=None):
         r = Image.open(M / "recorte_maradona_italia.png").convert("RGBA")
         mk = Image.new("L", r.size, 0)
         ImageDraw.Draw(mk).polygon([(0, 0), (420, 0)] + PELO_CURVA[::-1], fill=255)
-        mk = mk.filter(ImageFilter.GaussianBlur(1.5))
+        mk = mk.filter(ImageFilter.GaussianBlur(5))        # 20/11: borde suave, que no parezca un corte de tijera
         pelo = r.copy()
         pelo.putalpha(ImageChops.multiply(mk, r.split()[3]))
         bb = pelo.getbbox()
@@ -1042,14 +1042,11 @@ def medio_1986(parte, salida, capas=False, solo=None):
         pelo_img = figurita(pelo.crop(bb), g=7)
         px = cx + ((bb[0] + bb[2]) / 2 - r.width / 2)
         py = cy + ((bb[1] + bb[3]) / 2 - r.height / 2)
+        # 20/11 (Vibe Editor): "que no le corte el pelo, el pelo simplemente se le vuela" → sin ráfagas de tinta (parecían
+        # un tajo); el afro da un saltito, se despega y el viento se lo lleva girando, como una peluca
         pon(pelo_img, px, py, 10.51, rot=0, entrada="corte", grupo="peluca", nombre="peluca",
-            mov=[(10.51, 11.95, 1350, -720, "lineal", -520)], sonido={"archivo": "whoosh_rapido", "vol": 0.9})
-        trazos = sorted(piezas("tinta"), key=lambda p: -p.width / max(1, p.height))[:3]
-        for j, tr in enumerate(trazos):
-            t0 = 10.2 + j * 0.06                                  # la ráfaga cruza toda la pantalla
-            pon(tr, -700, 250 + j * 140, t0, rot=0, entrada="corte", mov=[(t0, t0 + 0.6, 3400, 0, "lineal")],
-                grupo="peluca", nombre=f"rafaga_{j + 1}", hasta=t0 + 0.62,
-                sonido={"archivo": "whoosh_grave", "vol": 0.6} if j == 0 else False)
+            mov=[(10.51, 10.72, 10, -55, "suave", 7), (10.72, 10.9, 25, 12, "suave", -5),
+                 (10.85, 11.9, 1700, -750, "in", -170)], sonido={"archivo": "whoosh_rapido", "vol": 0.7})
         sac = [(3.16, 0.6), (4.73, 0.8), (6.32, 0.9), (7.68, 1.2), (10.51, 2.4)]
 
     _cerrar_pieza(salida, E, DUR_MEDIO[parte], base, voces, capas, solo, sac)
@@ -1229,6 +1226,9 @@ def cierre_1986(salida, capas=False, solo=None):
         json.dump(d, open(ij, "w"), indent=1)
 
 
+PLACA_LISA = True    # 24/11 (FilmCraft): "me gusta más el verde que le pusiste al capítulo uno" → verde en todas
+
+
 def capitulo_1986(numero, titulo, salida, capas=False, solo=None, antes="intro_cierre_f.mp4", dur=3.6):
     """Placa de capítulo en carpeta (17/11, segunda parte: "como venimos pero más documental"): una hoja limpia entra y
     tapa el collage anterior (el "después limpiamos"), cae el sello CAPÍTULO N, la tira con el título y un subrayado de
@@ -1236,12 +1236,15 @@ def capitulo_1986(numero, titulo, salida, capas=False, solo=None, antes="intro_c
     G = RAIZ / "proyectos/argentina-1986/salida/graficos"
     base = ultimo_cuadro(G / antes)
     E = []
-    hojaim = textura("papel", W + 120, H + 120).convert("RGBA")
+    # 19/11, pedido del usuario: fondo liso también en las placas → hoja negra lisa y la tira del título en crema
+    hojaim = Image.new("RGBA", (W + 120, H + 120), (44, 96, 50, 255)) if PLACA_LISA else \
+        textura("papel", W + 120, H + 120).convert("RGBA")
     E.append(dict(img=hojaim, x=W / 2, y=H / 2, t=0.1, rot=-1.2, entrada="desliza", desde_dir=(0, -1), dura=0.5,
                   nombre="hoja_limpia", sonido={"archivo": "whoosh_grave", "vol": 0.5}))
     E.append(dict(img=sello(f"CAPÍTULO {numero}", tam=150, rot=-4, seed=11), x=W / 2 - 40, y=H / 2 - 120, t=0.95,
                   entrada="golpe", dura=0.08, nombre="sello_capitulo", sonido={"archivo": "sello_thump", "vol": 0.8}))
-    E.append(dict(img=tira(titulo.upper(), tam=120, fondo=(24, 24, 24), seed=2), x=W / 2 + 20, y=H / 2 + 90, t=1.55,
+    E.append(dict(img=tira(titulo.upper(), tam=120, fondo=(236, 228, 208) if PLACA_LISA else (24, 24, 24),
+                                color=(20, 18, 16) if PLACA_LISA else CREMA, seed=2), x=W / 2 + 20, y=H / 2 + 90, t=1.55,
                   rot=1.5, entrada="golpe", dura=0.1, nombre="tira_titulo", sonido={"archivo": "carta", "vol": 0.6}))
     # (18/11, pedido del usuario: "sacá todas las tizas": sin el subrayado de tiza)
     _cerrar_pieza(salida, E, dur, base, [], capas, solo, ())

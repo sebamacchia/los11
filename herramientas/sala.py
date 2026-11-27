@@ -14,6 +14,7 @@ Las notas del humano se guardan con mesa.mensaje en proyectos/<p>/mesa/sala_<cor
 import json
 import re
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -137,7 +138,80 @@ def cortes(proyecto):
     for f in sorted((PROY / proyecto / "salida").rglob("*.sala.json"), key=orden):
         m = json.loads(f.read_text())
         out.append({"corte": m["corte"], "titulo": m["titulo"]})
+    if len(out) > 1:
+        out.insert(0, {"corte": COMPLETO, "titulo": "Full video"})
     return out
+
+
+# ── VIDEO COMPLETO (20/11): un corte virtual = todos los capítulos pegados (ffmpeg concat -c copy, se rehace solo si
+# cambió algún capítulo). Las notas NO van a un archivo propio: cada una se guarda en el capítulo que corresponde al
+# segundo marcado (sala_<corte>.json, con su tiempo local), así se ven igual en la vista por capítulo.
+COMPLETO = "completo"
+
+
+def _manifiestos(proyecto):
+    fs = []
+    for c in cortes(proyecto):
+        if c["corte"] != COMPLETO:
+            fs.append(_manifiesto(proyecto, c["corte"]))
+    return fs
+
+
+_LOCK_COMPLETO = threading.Lock()        # el servidor atiende en hilos y la página pregunta cada 3 s: un solo armado a la vez
+
+
+def _video_completo(proyecto, ms):
+    with _LOCK_COMPLETO:
+        return _armar_completo(proyecto, ms)
+
+
+def _armar_completo(proyecto, ms):
+    out = PROY / proyecto / "salida" / "graficos" / f"{proyecto}_completo_vibe.mp4"
+    vids = [PROY / proyecto / m["video"] for _, m in ms]
+    if not out.exists() or any(v.stat().st_mtime > out.stat().st_mtime for v in vids):
+        lista = out.with_suffix(".txt")
+        lista.write_text("".join(f"file '{v.resolve()}'\n" for v in vids))
+        tmp = out.with_name(out.stem + ".tmp.mp4")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", str(lista), "-c", "copy",
+                        "-movflags", "+faststart", str(tmp)], check=True, timeout=600)
+        tmp.replace(out)
+    return out
+
+
+def _tramos(proyecto):
+    ms = _manifiestos(proyecto)
+    vid = _video_completo(proyecto, ms)
+    off, tramos = 0.0, []
+    for f, m in ms:
+        d = _dur(PROY / proyecto / m["video"]) or m["dur"]
+        tramos.append({"corte": m["corte"], "titulo": m["titulo"], "inicio": round(off, 3), "dur": round(d, 3), "f": f, "m": m})
+        off += d
+    return vid, tramos
+
+
+def _estado_completo(proyecto):
+    vid, tramos = _tramos(proyecto)
+    base = PROY / proyecto
+    piezas, voces, sfx, hilos, mt_conv = [], [], [], {}, 0
+    for tr in tramos:
+        o, m = tr["inicio"], tr["m"]
+        piezas += [{**p, "inicio": round(p["inicio"] + o, 3), "corte": tr["corte"]} for p in m["piezas"]]
+        voces += [{**v, "inicio": round(v["inicio"] + o, 3)} for v in m["voces"]]
+        sfx += [{**x, "en": round(x["en"] + o, 3)} for x in m["sfx"]]
+        g = f"sala_{tr['corte']}"
+        fc = mesa.archivo_conv(proyecto, g)
+        if fc.exists():
+            mt_conv = max(mt_conv, fc.stat().st_mtime)
+        for h, msgs in mesa.leer_conv(proyecto, g)["hilos"].items():
+            hilos[f"{tr['corte']}:{h}"] = [{**x, "corte": tr["corte"], **({"t": round(x["t"] + o, 3)} if x.get("t") is not None else {})}
+                                           for x in msgs]
+    m = {"proyecto": proyecto, "corte": COMPLETO, "titulo": "Full video", "video": str(vid.relative_to(base)),
+         "dur": round(sum(t["dur"] for t in tramos), 3), "stems": {}, "piezas": piezas, "voces": voces, "sfx": sfx,
+         "tramos": [{k: t[k] for k in ("corte", "titulo", "inicio", "dur")} for t in tramos],
+         "generado": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(vid.stat().st_mtime)), "video_v": int(vid.stat().st_mtime)}
+    escucha = mesa.ESCUCHA.exists() and time.time() - mesa.ESCUCHA.stat().st_mtime < 20
+    return {"m": m, "conv": {"hilos": hilos}, "mtime_conv": mt_conv, "mtime_m": max(t["f"].stat().st_mtime for t in tramos),
+            "escucha": escucha}
 
 
 def _manifiesto(proyecto, corte):
@@ -149,6 +223,8 @@ def _manifiesto(proyecto, corte):
 
 
 def estado(proyecto, corte):
+    if corte == COMPLETO:
+        return _estado_completo(proyecto)
     f, m = _manifiesto(proyecto, corte)
     g = f"sala_{corte}"
     conv = mesa.leer_conv(proyecto, g)
@@ -163,7 +239,13 @@ def estado(proyecto, corte):
 def nota(proyecto, corte, d):
     """Nota del humano: d = {texto, tipo (guion|voz|animacion|musica|sfx|general), pieza, t, pista, elemento, x, y,
     palabras, decir}."""
+    if corte == COMPLETO:              # marca sobre el video completo → al capítulo de ese segundo, con tiempo local
+        _, tramos = _tramos(proyecto)
+        t = float(d.get("t") or 0)
+        tr = next((x for x in reversed(tramos) if x["inicio"] <= t + 1e-3), tramos[0])
+        d = {**d, "t": round(t - tr["inicio"], 2), "t_completo": round(t, 2)}
+        corte = tr["corte"]
     tipo = d.get("tipo", "general")
-    extra = {k: d[k] for k in ("t", "pista", "elemento", "x", "y", "palabras", "decir", "t1") if d.get(k) not in (None, "")}
+    extra = {k: d[k] for k in ("t", "pista", "elemento", "x", "y", "palabras", "decir", "t1", "t_completo") if d.get(k) not in (None, "")}
     return mesa.mensaje(proyecto, f"sala_{corte}", d.get("pieza") or "general", "humano", d["texto"], tipo, "nota", extra,
                         borrador=bool(d.get("borrador")))

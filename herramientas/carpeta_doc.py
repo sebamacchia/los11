@@ -44,11 +44,13 @@ def plex(tam, peso=700):
 # Fuente, resaltador, etiquetas y sellos quedan iguales en todo: eso es LOS 11.
 import marcos  # noqa: E402
 C._recorte_tijera = getattr(C, "_recorte_tijera", C.recorte_cuadro)
-TEMAS = {"crema": ("papel_vox.png", None, False), "cuadricula": ("papel_cuadricula.png", "cinta", False),
-         "kraft": ("carton_kraft.png", "esquineros", False), "noche": ("cartulina_noche.png", "dentado", True),
-         "diario": ("papel_diario.png", "laboratorio", False)}
-TEMA_CAP = {"p2": "crema", "p3": "cuadricula", "p4": "kraft", "p5": "noche", "p6": "diario", "p7": "crema",
-            "p8": "kraft", "p9": "noche", "p10": "cuadricula"}
+# 19/11: el usuario vio los esquineros y el dentado ("awful", "no hace falta un estilo de todo en cada capítulo"):
+# el recorte es SIEMPRE la tijera de siempre; por capítulo cambia solo el papel. marcos.py queda sin usar.
+TEMAS = {"crema": ("papel_vox.png", None, False), "cuadricula": ("papel_cuadricula.png", None, False),
+         "kraft": ("carton_kraft.png", None, False), "noche": ("cartulina_noche.png", None, True),
+         "diario": ("papel_diario.png", None, False)}
+# 19/11: "volvamos al cremita anterior": crema en TODOS los capítulos (antes rotaba papel por capítulo)
+TEMA_CAP = {}
 TEMA = "crema"
 TINTA_T = TINTA            # tinta sobre el papel (crema en la cartulina oscura)
 
@@ -58,14 +60,72 @@ def usar_tema(nombre):
     TEMA = nombre
     _, marco, oscuro = TEMAS[nombre]
     C.recorte_cuadro = marcos.MARCOS[marco] if marco else C._recorte_tijera
-    TINTA_T = CREMA if oscuro else TINTA
+    TINTA_T = CREMA if (oscuro or FONDO_LISO) else TINTA
 
 
 def tema_de(n):
     return TEMA_CAP.get(str(n).split("_")[0] if isinstance(n, str) else "p2", "crema")
 
 
-def fondo():
+# 19/11, pedido del usuario: "un fondo liso coherente con la imagen que se muestra, a veces negro". En vez del papel,
+# cada pieza va sobre un color plano sacado de su imagen principal (el verde de la cancha → verde muy oscuro); si la
+# imagen es blanco y negro, apagada u oscura, negro. La tinta pasa a crema. FONDO_LISO = False vuelve a los papeles.
+FONDO_LISO = False   # 19/11: probados negro/color de la imagen y verde cancha → el usuario volvió al crema
+NEGRO = (11, 11, 12)
+
+
+def _muestra(e):
+    """Píxeles (N×3) de lo que muestra un elemento: un cuadro del video (sin logos, con su recorte) o la imagen."""
+    import subprocess
+    if e.get("video"):
+        src, desde, vel, rec, _ = e["video"]
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, desde + 0.5):.2f}", "-i", str(src), "-frames:v", "1",
+                            "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True)
+        if not r.stdout:
+            return None
+        import io
+        im = Image.open(io.BytesIO(r.stdout)).convert("RGB")
+        if rec:
+            im = im.crop(rec)
+        return np.asarray(im.resize((48, 27))).reshape(-1, 3).astype("float32")
+    im = e["img"].convert("RGBA").resize((48, 48))
+    a = np.asarray(im).reshape(-1, 4).astype("float32")
+    a = a[a[:, 3] > 200]
+    return a[:, :3] if len(a) > 50 else None
+
+
+VERDE_CANCHA = (44, 96, 50)   # 19/11: "muy negro, probemos un verde cancha" → un solo color en todo el video
+
+
+def color_fondo(E, dur):
+    if VERDE_CANCHA:
+        return VERDE_CANCHA
+    import colorsys
+    tot, peso = np.zeros(3), 0.0
+    for e in E:
+        grande = e.get("video") or (e.get("img") is not None and (e["img"].info.get("cuadro") or e["img"].height >= 380))
+        if not grande:
+            continue
+        px = _muestra(e)
+        if px is None:
+            continue
+        w_ = (e.get("_tv") or (0, 0, e["img"].width if e.get("img") else 900, 500))
+        p = w_[2] * w_[3] * max(0.3, min(e.get("hasta") or dur, dur) - e["t"])
+        tot += np.median(px, axis=0) * p
+        peso += p
+    if not peso:
+        return NEGRO
+    r, g, b = tot / peso / 255
+    h, l, s = colorsys.rgb_to_hls(r, g, b)
+    if s < 0.22 or l < 0.16:                 # blanco y negro, apagada u oscura: negro
+        return NEGRO
+    r, g, b = colorsys.hls_to_rgb(h, 0.11, min(s, 0.55))
+    return tuple(int(v * 255) for v in (r, g, b))
+
+
+def fondo(color=None):
+    if FONDO_LISO:
+        return Image.new("RGBA", (W, H), (color or NEGRO) + (255,))
     return Image.open(C.TEX / TEMAS[TEMA][0]).convert("RGB").resize((W, H), Image.LANCZOS).convert("RGBA")
 
 
@@ -390,10 +450,19 @@ class Escena:
 
     def render(self, capas=False, solo=None, camara=None):
         salida = G / (f"{self.n}.mp4" if isinstance(self.n, str) else f"p2_{self.n}.mp4")
+        # 20/11 (Vibe Editor): "corte a nada, que cada clip continúe el que viene" → el clip que abre la pieza está
+        # desde el cuadro 0, sin fundido desde el papel (la pieza anterior termina con video)
+        for e in self.E:
+            if e.get("video") and e["t"] < 1.0 and not e.get("fundir"):
+                src, desde, vel, rec, an = e["video"]
+                e["video"] = (src, max(0.0, desde - e["t"] * vel), vel, rec, an)
+                e["vdur"] = e.get("vdur", 0) + e["t"]
+                e["t"], e["entrada"] = 0.0, "corte"
         self.E = modo_tv(self.E, self.dur) if getattr(self, "tv", True) else self.E
         if camara and any(e.get("_tv") or e.get("mosaico") for e in self.E):   # el zoom no corta el marcador de TV
             camara = [(t, min(z, 1.05), W / 2 + (cx - W / 2) * 0.3, H / 2 + (cy - H / 2) * 0.3) for t, z, cx, cy in camara]
-        C.pila(salida, self.E, self.dur, base=fondo(), capas=capas, solo=solo, camara=camara)
+        self.color = color_fondo(self.E, self.dur) if FONDO_LISO else None
+        C.pila(salida, self.E, self.dur, base=fondo(self.color), capas=capas, solo=solo, camara=camara)
         if not solo:
             json.dump(C.sonidos_de(self.E), open(salida.with_suffix(".sonidos.json"), "w"), indent=1)
             # para el Vibe Editor (pista de animación) sin tener que generar las capas ProRes
@@ -420,9 +489,9 @@ def e1():
           hasta=w(3.5))
     s.pon(etiqueta("30 DE JUNIO DE 1985", 40), 520, 470, w(3.6), rot=-1.5, nombre="fecha", entrada="golpe",
           dura=0.1, sonido=PAPEL)
-    s.pon(foto(M / "tribuna_peru1985.jpg", 180, caja=(0, 0, 980, 205)), 1420, 230, w(5.9), rot=1.2,
-          nombre="tribuna_river")
-    s.pon(etiqueta("MONUMENTAL · RIVER PLATE", 26), 1420, 350, w(6.4), rot=1, nombre="lugar")
+    # 20/11 (Vibe Editor): la tira de tribuna era "finita" → el Monumental entero, lleno, como era entonces (con pista)
+    s.pon(foto(M / "monumental_epoca.jpg", 380, seed=5), 1420, 255, w(5.9), rot=1.2, nombre="tribuna_river", sonido=PAPEL)
+    s.pon(etiqueta("MONUMENTAL · RIVER PLATE", 26), 1420, 480, w(6.4), rot=1, nombre="lugar")
     s.pon(diario("ÚLTIMA FECHA\nELIMINATORIAS", 520, 46, arriba="MÉXICO 86 · GRUPO 1"), 560, 720, w(7.9), rot=-2,
           nombre="ultima_fecha", sonido=PAPEL)
     s.clip(8.0, w(9.4), 12.4, ancho=760, x=1330, y=760, rot=1.5, nombre="clip_salida")
@@ -442,15 +511,19 @@ def e2():
     del entretiempo. Velázquez y Barbadillo, 2 a 1. Y a 10 minutos del final, el país entero estaba a 10 minutos de
     quedarse afuera."""
     s = Escena(2, 18.6)
-    s.clip(12.4, w(0.3), w(2.6), ancho=1000, x=W / 2, y=540, rot=-1, nombre="clip_arranque")
+    # 20/11: sigue el mismo plano donde lo dejó clip_salida de p2_1 (8.0 + (12.4 - w(9.4)) * 0.6), sin corte
+    s.clip(8.0 + (12.4 - w(9.4)) * 0.6, 0.0, w(2.6), ancho=1000, x=W / 2, y=540, rot=-1, nombre="clip_arranque")
     # los tres goles: el clip recortado a la izquierda, el marcador en un recorte de diario a la derecha
     # los tres goles en la misma pantalla: cada uno sigue corriendo mientras entra el siguiente
     goles_juntos(s, [dict(desde=19.5 - (w(4.54) - w(2.6)) * 0.6, t=w(2.6), src=PERU, rec=PERU_REC, vel=0.6,
                           nombre="gol_pasculli", texto="ARG 1-0 PER", sub="PASCULLI 12'", t_marca=w(4.6)),
-                     dict(desde=65.5 - (w(9.18) - w(6.3)) * 0.6, t=w(6.3), src=PERU, rec=PERU_REC, vel=0.6,
-                          nombre="gol_velasquez", texto="ARG 1-1 PER", sub="VELÁSQUEZ 23'", t_marca=w(9.2)),
-                     dict(desde=136.3 - (w(11.0) - w(9.5)) * 0.6, t=w(9.5), src=PERU, rec=PERU_REC, vel=0.6,
-                          nombre="gol_barbadillo", texto="ARG 1-2 PER", sub="BARBADILLO 39'", t_marca=w(11.0))],
+                     # 20/11 (Vibe Editor: "no se ve que la pelota entra al arco"): la toma en vivo de Velásquez
+                     # no muestra el gol → la repetición abierta (centro y cabezazo, la pelota entra ~79.2 s);
+                     # Barbadillo arrancaba después de la pelota adentro (~135.2 s) → desde la llegada, a vel 1
+                     dict(desde=79.2 - (w(9.3) - w(6.3)), t=w(6.3), src=PERU, rec=PERU_REC, vel=1.0,
+                          nombre="gol_velasquez", texto="ARG 1-1 PER", sub="VELÁSQUEZ 23'", t_marca=w(9.3)),
+                     dict(desde=135.2 - (w(11.2) - w(10.0)), t=w(10.0), src=PERU, rec=PERU_REC, vel=1.0,
+                          nombre="gol_barbadillo", texto="ARG 1-2 PER", sub="BARBADILLO 39'", t_marca=w(11.2))],
                  hasta=w(12.7))
     s.pon(marcador("1 - 2", "ARG · PER", seed=7), 1580, 420, w(12.7), nombre="m12", sonido=False)
     s.clip(190.0, w(12.7), 18.6, x=760, y=560, rot=1.5, nombre="minuto80", ancho=1000)
@@ -467,13 +540,14 @@ def e3():
     s = Escena(3, 10.6)
     s.clip(215.5 - (w(5.88) - w(0.0)) * 0.6, 0.0, w(6.5), x=760, y=540, rot=1, nombre="gol_gareca", ancho=1150)
     s.pon(etiqueta("PASSARELLA · PALO", 30), 520, 150, w(2.3), rot=-2, nombre="palo", hasta=w(6.5))
-    s.pon(foto(M / "eg_gareca_peru.jpg", 380, seed=9), 1560, 360, w(4.1), rot=2, nombre="gareca")
-    s.pon(etiqueta("RICARDO GARECA · 81'", 30), 1560, 580, w(4.5), rot=-1, nombre="gareca_nombre")
+    s.pon(foto(M / "eg_gareca_peru.jpg", 380, seed=9), 1560, 360, w(4.1), rot=2, nombre="gareca", hasta=w(6.6))
+    s.pon(etiqueta("RICARDO GARECA · 81'", 30), 1560, 580, w(4.5), rot=-1, nombre="gareca_nombre", hasta=w(6.6))
     s.pon(marcador("2 - 2", "ARG · PER", seed=10), 1560, 820, w(5.9), rot=-2, nombre="m22", entrada="golpe",
-          dura=0.1, sonido=SELLO)
+          dura=0.1, sonido=SELLO, hasta=w(6.6))
     s.pon(foto(M / "eg_passarella_peru.jpg", 620, seed=11), 720, 520, w(6.6), rot=-2, nombre="tapa_vamos_mexico",
           sonido=PAPEL)
-    s.pon(C.sello("POR LA VENTANA", tam=90, rot=-5, seed=12), 720, 760, w(8.5), nombre="ventana", entrada="golpe",
+    # 24/11 (notas en FilmCraft): "por la ventana" no se entendía encima de la revista → al costado, solo
+    s.pon(C.sello("POR LA\nVENTANA", tam=110, rot=-5, seed=12), 1480, 540, w(8.5), nombre="ventana", entrada="golpe",
           dura=0.08, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (10.6, 1.05, W / 2, H / 2)]
 
@@ -487,13 +561,17 @@ def e4():
     crit = [  # (foto, caja, nombre, cita, fuente, desde, hasta)
         (M / "menotti_fumando.jpg", (0, 22, 286, 407), "MENOTTI · CAMPEÓN 1978", "«Cobarde y\nenano mental»",
          None, 4.8, 9.7),
-        (None, None, None, "«Argentina está\ndiez años atrasada»", "L'ÉQUIPE · PARÍS · 1/4/1986", 9.8, 14.1),
-        (M / "retratos/caras/giusti.png", (42, 0, 287, 330), "RICARDO GIUSTI", "Silbado en su club\npor jugar en la selección",
+        ("FR", None, None, None, None, 9.8, 14.1),     # 24/11 (notas en FilmCraft): diario francés armado (diario_frances)
+        # 20/11 (Vibe Editor: "poné una mejor foto de ese jugador"): Giusti con la de Independiente, su club
+        (M / "giusti_independiente.jpg", (120, 0, 1000, 800), "RICARDO GIUSTI · INDEPENDIENTE", "Silbado en su club\npor jugar en la selección",
          None, 14.2, 17.9),
         (M / "alfonsin.jpg", (4, 0, 800, 1072), "RAÚL ALFONSÍN · PRESIDENTE", "«¿Qué estás esperando\npara echarlo?»",
          None, 18.0, 30.0),
     ]
     for k, (fo, caja, nom, cita, fuente, a, b) in enumerate(crit):
+        if fo == "FR":
+            s.pon(diario_frances(), 1240, 560, w(a), rot=-1.5, nombre="diario_frances", hasta=w(b), sonido=PAPEL)
+            continue
         if fo:
             s.pon(foto(fo, 440, caja=caja, seed=20 + k), 1060, 600, w(a), rot=(-1) ** k * 1.5, nombre=f"critico{k}",
                   hasta=w(b))
@@ -506,12 +584,62 @@ def e4():
     return s, [(0, 1.0, W / 2, H / 2), (26.7, 1.05, 900, 560)]
 
 
+def diario_frances(alto=860, seed=31):
+    """24/11 (notas en FilmCraft): "hacete una especie de supuesto diario francés con la noticia". Página de un diario deportivo
+    francés genérico (sin cabecera real) con el titular «L'Argentine a dix ans de retard» y la traducción resaltada."""
+    import textwrap
+    ser = lambda t, b=True: ImageFont.truetype("/System/Library/Fonts/Supplemental/" +
+                                               ("Times New Roman Bold.ttf" if b else "Times New Roman.ttf"), t)
+    Wd, Hd = 760, alto
+    im = Image.new("RGB", (Wd, Hd), (238, 232, 216))
+    d = ImageDraw.Draw(im)
+    tinta = (32, 28, 24)
+    d.text((Wd / 2, 70), "LE SPORT", font=ser(96), fill=tinta, anchor="mm")
+    d.line((30, 130, Wd - 30, 130), fill=tinta, width=4)
+    d.text((34, 148), "MARDI 1er AVRIL 1986", font=ser(24, False), fill=tinta)
+    d.text((Wd - 34, 148), "PARIS · 4 F", font=ser(24, False), fill=tinta, anchor="ra")
+    d.line((30, 184, Wd - 30, 184), fill=tinta, width=2)
+    d.text((34, 200), "COUPE DU MONDE · MEXIQUE 86", font=ser(26), fill=(150, 30, 26))
+    y = 240
+    for l in ("L'Argentine", "a dix ans", "de retard"):
+        d.text((34, y), l, font=ser(88), fill=tinta)
+        y += 92
+    y += 14
+    foto_b = Image.open(M / "eg_bilardo86.jpg").convert("L").crop((4, 0, 546, 729))
+    foto_b = foto_b.resize((300, int(300 * foto_b.height / foto_b.width)), Image.LANCZOS).convert("RGB")
+    im.paste(foto_b.crop((0, 0, 300, min(foto_b.height, Hd - y - 40))), (34, y))
+    d.text((34, y + min(foto_b.height, Hd - y - 40) + 6), "Carlos Bilardo", font=ser(20, False), fill=tinta)
+    texto = ("Le sélectionneur argentin Carlos Bilardo ne convainc personne. À deux mois du Mondial, son équipe "
+             "joue mal, perd ses matchs amicaux et dépend d'un seul homme, Diego Maradona. Pour les spécialistes, "
+             "le football argentin a pris dix ans de retard sur l'Europe. Le champion de 1978 arrive au Mexique "
+             "sans idées et sans confiance.")
+    yy = y
+    for l in textwrap.wrap(texto, 30):
+        d.text((356, yy), l, font=ser(25, False), fill=tinta)
+        yy += 30
+        if yy > Hd - 50:
+            break
+    a = np.asarray(im).astype("int16")
+    n = np.random.default_rng(seed).normal(0, 7, a.shape[:2])[..., None]
+    im = Image.fromarray(np.clip(a + n, 0, 255).astype("uint8"))
+    pag = C.recorte_cuadro(im, seed=seed)
+    # traducción resaltada pegada abajo
+    tr = diario("«Argentina está\ndiez años atrasada»", 520, 40, resaltar=True, arriba="PRENSA FRANCESA · ABRIL 1986",
+                seed=seed + 1)
+    out = Image.new("RGBA", (pag.width + 120, pag.height + tr.height // 2), (0, 0, 0, 0))
+    out.alpha_composite(pag, (0, 0))
+    out.alpha_composite(tr.rotate(2, expand=True, resample=Image.BICUBIC), (out.width - tr.width - 10,
+                                                                              out.height - tr.height - 10))
+    return out
+
+
 def e5():
     """Maradona lo bancó: si lo tocan a Bilardo, nos vamos todos. Pero Bilardo tenía una idea fija... un solo hombre.
     Y a ese hombre le dio la cinta de capitán. Diego Armando Maradona. 25 años."""
     s = Escena(5, 17.2)
-    s.pon(foto(M / "eg_besa_camiseta.jpg", 620, caja=(60, 48, 598, 513), seed=15), 620, 540, w(0.0), rot=-1.5,
-          nombre="banca", hasta=w(4.5))
+    # 24/11 (notas en FilmCraft): fotos sin marca de agua (Diego con Bilardo; la de la camiseta, la que bajó el usuario)
+    s.pon(foto(M / "bilardo_diego_capitan.jpg", 520, seed=15), 620, 540, w(0.0), rot=-1.5, nombre="banca",
+          hasta=w(4.5))
     s.pon(diario("«Si lo tocan a Bilardo,\nnos vamos todos»", 640, 50, resaltar=True, arriba="MARADONA"), 1400, 540,
           w(1.4), rot=2, nombre="cita_banca", hasta=w(4.5), sonido=PAPEL)
     equipo = ["pumpido", "cuciuffo", "brown", "ruggeri", "giusti", "batista", "enrique", "olarticoechea",
@@ -522,8 +650,7 @@ def e5():
         s.pon(cara(n, 200, seed=40 + k), x, y, w(6.5 + 0.22 * k), rot=(k % 3 - 1) * 2, nombre=f"j_{n}",
               hasta=w(10.2), dura=0.4)
     s.pon(foto(M / "diego_pelota_azteca.jpg", 360, seed=50), W / 2, 470, w(9.0), nombre="diego_centro", hasta=w(10.2))
-    s.pon(foto(M / "eg_besa_camiseta.jpg", 760, caja=(60, 48, 598, 513), seed=16), 700, 540, w(10.3), rot=1,
-          nombre="capitan")
+    s.pon(foto(M / "diego_besa_camiseta.jpg", 800, seed=16), 700, 540, w(10.3), rot=1, nombre="capitan")
     cinta = C.piezas("cinta")[0]
     cinta = cinta.resize((260, int(cinta.height * 260 / cinta.width)), Image.LANCZOS)
     s.pon(C.tira("CAPITÁN", tam=56, fondo=ROJO, seed=3), 1420, 420, w(11.3), rot=-3, nombre="capitan_tira",
@@ -606,12 +733,17 @@ def e6():
 
 def e7():
     """Passarella se enfermó en México: infección intestinal, la venganza de Moctezuma, diarrea y deshidratación;
-    no jugó ni un minuto. El equipo era de Diego. ¿Para bien o para mal?"""
+    no jugó ni un minuto. El equipo era de Diego. ¿Para bien o para mal?
+    20/11 (Vibe Editor): Passarella con la Copa del 78 (le gustó) → la foto con Diego y los sombreros mexicanos y la
+    animación del cuerpo con Moctezuma de antes (volvieron) → la tapa de El Gráfico (no jugó) → Diego capitán →
+    "para bien o para mal": Diego en la bañera-concha de los Giuliano (Forcella, Nápoles, c. 1986)."""
     s = Escena(7, 23.0)
+    s.pon(foto(M / "passarella_copa78.jpg", 900, seed=19), 960, 540, w(0.0), rot=-0.5, nombre="passarella_78",
+          hasta=w(5.9))
     fin_a = w(8.7)
-    s.pon(foto(M / "diego_passarella_sombreros.jpg", 900, caja=(0, 120, 1920, 1800), seed=19), 700, 540, w(0.0),
-          rot=-1, nombre="sombreros", hasta=fin_a)
-    s.pon(etiqueta("DANIEL PASSARELLA · CAPITÁN EN 1978", 28), 1300, 860, w(5.9), rot=-1, nombre="passarella",
+    s.pon(foto(M / "diego_passarella_sombreros.jpg", 900, caja=(0, 120, 1920, 1800), seed=19), 700, 540, w(5.9),
+          rot=-1, nombre="sombreros", sonido=PAPEL, hasta=fin_a)
+    s.pon(etiqueta("DANIEL PASSARELLA · CAPITÁN EN 1978", 28), 1300, 860, w(6.1), rot=-1, nombre="passarella",
           hasta=fin_a)
     s.pon(C.sello("ENFERMO", tam=100, rot=-7, seed=16), 1430, 250, w(7.1), nombre="enfermo", entrada="golpe",
           dura=0.08, sonido=SELLO, hasta=fin_a)
@@ -631,21 +763,17 @@ def e7():
           dura=0.08, sonido=SELLO, hasta=fin_b)
     s.pon(C.sello("DESHIDRATACIÓN", tam=60, rot=4, seed=74), 640, 960, w(13.5), nombre="deshidratacion",
           entrada="golpe", dura=0.08, sonido=SELLO, hasta=fin_b)
-    # ni un minuto
-    fin_c = w(17.3)
-    s.pon(foto(M / "diego_passarella_sombreros.jpg", 680, caja=(980, 200, 1900, 1800), seed=75), 640, 540, w(15.3), rot=-1.5, nombre="passarella_foto",
-          hasta=fin_c)
-    s.pon(titulo("0 minutos", 140), 1420, 440, w(15.6), nombre="cero", entrada="golpe", dura=0.1, sonido=SELLO,
-          hasta=fin_c)
-    s.pon(etiqueta("MÉXICO 86 · NO JUGÓ NI UN MINUTO", 30, fondo=ROJO), 1420, 640, w(16.0), rot=2,
-          nombre="ni_un_minuto", hasta=fin_c)
-    s.pon(foto(M / "diego_uruguay_piso.jpg", 400, seed=76), 620, 540, w(17.45), rot=-1.5, nombre="diego_final")
-    s.pon(foto(M / "maradona_italia.jpg", 560, seed=77), 1400, 430, w(17.6), rot=2, nombre="diego_capitan",
+    s.pon(foto(M / "grafico_hora_cero.jpg", 900, seed=75), 960, 540, w(15.2), rot=-1, nombre="tapa_grafico",
+          sonido=PAPEL, hasta=w(17.4))
+    s.pon(foto(M / "maradona_italia.jpg", 900, seed=77), 960, 540, w(17.4), rot=0.5, nombre="diego_capitan",
+          sonido=PAPEL, hasta=w(19.2))
+    s.pon(foto(M / "diego_giuliano_vasca.jpg", 900, seed=78), 960, 540, w(19.2), rot=-0.5, nombre="giuliano_vasca",
           sonido=PAPEL)
-    s.pon(etiqueta("¿PARA BIEN O PARA MAL?", 40), 1400, 780, w(19.3), rot=-1.5, nombre="bien_mal", sonido=PAPEL)
-    return s, [(0, 1.0, W / 2, H / 2), (w(5.7), 1.0, W / 2, H / 2), (w(6.8), 1.3, 1000, 430),
-               (w(8.5), 1.3, 1000, 430), (w(8.8), 1.0, W / 2, H / 2), (w(17.3), 1.03, W / 2, H / 2),
-               (w(17.4), 1.0, W / 2, H / 2), (23.0, 1.05, 900, 540)]
+    s.pon(etiqueta("NÁPOLES · CON LOS GIULIANO, CLAN DE LA CAMORRA", 28, fondo=ROJO), 960, 990, w(20.2), rot=-1,
+          nombre="giuliano")
+    return s, [(0, 1.0, W / 2, H / 2), (w(5.9), 1.0, W / 2, H / 2), (w(8.7), 1.04, W / 2, H / 2),
+               (w(8.8), 1.0, W / 2, H / 2), (w(15.1), 1.04, W / 2, H / 2),
+               (w(19.2), 1.0, W / 2, H / 2), (23.0, 1.05, 900, 520)]
 
 
 # ───────────── capítulo 2: El grupo (Corea, Italia, Bulgaria) ─────────────
@@ -713,13 +841,17 @@ def c2_1():
     s = Escena("p3_1", 13.8)
     s.pon(etiqueta("PRIMER PARTIDO · 2 DE JUNIO DE 1986", 30), 560, 150, w(0.1), rot=-1.5, nombre="primer_partido",
           hasta=w(4.9))
-    s.clip(5.5, w(0.3), w(4.9), ancho=1000, x=640, y=560, rot=-1, nombre="clip_salida_corea", src=COREA, rec=FB_REC)
+    # 24/11 (notas en FilmCraft): la salida a la cancha (3.6-6.4 s de la fuente); antes llegaba a la patada y se veía dos veces
+    s.clip(3.6, w(0.3), w(4.9), ancho=1000, x=640, y=560, rot=-1, nombre="clip_salida_corea", src=COREA, rec=FB_REC)
     s.pon(etiqueta("ESTADIO OLÍMPICO UNIVERSITARIO", 30), 1480, 330, w(1.3), rot=1.5, nombre="estadio", hasta=w(4.9))
     s.pon(marcador("ARG  vs  COR", "GRUPO A · CIUDAD DE MÉXICO", seed=81), 1480, 600, w(3.2), rot=-2,
           nombre="vs_corea", entrada="golpe", dura=0.1, sonido=SELLO, hasta=w(4.9))
     # "esperaban a Diego con un solo plan... ¡pegarle!": el clip corre lento y se congela cuando lo voltean
     s.clip(9.0 - (w(8.3) - w(5.0)) * 0.4, w(5.0), w(8.35), ancho=1050, x=700, y=580, rot=1, vel=0.4,
            nombre="clip_patada_corea", src=COREA, rec=FB_REC)
+    # 20/11 (Vibe Editor, "más dinámico, cambiar fotos rápido, poner más de una"): fotos reales de las patadas
+    s.pon(foto(M / "corea_rodeado.jpg", 400, seed=180), 1520, 300, w(6.2), rot=2.5, nombre="corea_rodeado",
+          sonido=PAPEL, hasta=w(9.2))
     s.pon(foto(M / "congelados/corea_patada1.png", 600, caja=FB_REC, seed=82), 700, 580, w(8.3), rot=1,
           nombre="congelado_corea1", entrada="golpe", dura=0.12, sonido=CONGELA)
     cx, cy = en_foto(700, 580, FB_REC, 600, 1080, 800)       # Diego en el piso
@@ -738,31 +870,31 @@ def c2_1():
         else:
             s.pon(palote(130, diagonal=True), x0 + 70, 640, w(9.5) + k * 0.13, nombre=f"falta{k + 1:02d}",
                   entrada="trazo", dura=0.12, sonido=TIZA)
-    s.pon(titulo("11 faltas\nen 90 minutos", 76), 1480, 870, w(10.5), nombre="once_faltas")
+    s.pon(foto(M / "corea_volado.jpg", 520, seed=181), 560, 560, w(9.2), rot=-2, nombre="corea_volado", sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(4.9), 1.0, W / 2, H / 2), (w(8.3), 1.0, W / 2, H / 2),
                (w(9.2), 1.08, 760, 600), (w(9.3), 1.0, W / 2, H / 2), (13.8, 1.05, 1300, 640)]
 
 
 def c2_2():
-    """Argentina ganó 3 a 1: dos goles de Valdano y uno de Ruggeri. Los tres, con pase de Diego."""
+    """Argentina ganó 3 a 1: dos goles de Valdano y uno de Ruggeri. Los tres, con pase de Diego.
+    24/11 (notas en FilmCraft): "el gol de Ruggeri no se ve" y "poné los pases del 10": los tres goles en mosaico (Valdano 6',
+    Valdano 46', Ruggeri 18' de tiro libre de Diego) y después los tres pases de Diego, uno detrás de otro."""
     s = Escena("p3_2", 10.2)
-    s.clip(51.0 - (w(2.6) - w(0.0)) * 0.6, w(0.0), w(4.5), ancho=1050, x=700, y=560, rot=-1, nombre="gol_valdano",
-           src=COREA, rec=FB_REC)
-    s.pon(marcador("3 - 1", "ARG · COR", seed=85), 1520, 330, w(1.3), rot=2, nombre="m31", entrada="golpe",
-          dura=0.1, sonido=SELLO, hasta=w(4.5))
-    s.pon(etiqueta("VALDANO 6' · RUGGERI 18' · VALDANO 46'", 26), 1520, 520, w(2.5), rot=-1, nombre="goleadores",
-          hasta=w(4.5))
-    s.pon(etiqueta("PARK CHANG-SUN 73'", 22), 1520, 580, w(2.9), rot=1, nombre="descuento", hasta=w(4.5))
-    s.pon(foto(M / "valdano_festejo.jpg", 400, seed=86), 400, 470, w(4.6), rot=-2, nombre="valdano")   # las fotos eg_ son de la final
-    s.pon(etiqueta("VALDANO · 2 GOLES", 30), 400, 770, w(4.7), rot=1, nombre="valdano_tira")
-    s.pon(foto(M / "ruggeri_festejo.jpg", 360, seed=87), 1520, 470, w(4.6), rot=2, nombre="ruggeri")
-    s.pon(etiqueta("RUGGERI · 1 GOL", 30), 1520, 770, w(4.9), rot=-1, nombre="ruggeri_tira")
-    s.pon(foto(M / "diego_corea.jpg", 320, seed=88), W / 2, 820, w(6.5), nombre="diego_pases")
-    for k, (a, b) in enumerate([((840, 760), (600, 560)), ((1080, 760), (1330, 560))]):
-        im, cx, cy = trayecto([a, ((a[0] + b[0]) / 2, b[1] + 60), b], grosor=7)
-        s.pon(im, cx, cy, w(6.9 + 0.25 * k), nombre=f"pase{k + 1}", entrada="trazo", dura=0.4,
-              sonido=PAPEL if k == 0 else False)
-    return s, [(0, 1.0, W / 2, H / 2), (w(4.5), 1.0, W / 2, H / 2), (10.2, 1.05, W / 2, 600)]
+    goles_juntos(s, [dict(desde=48.1, t=0.3, src=COREA, rec=FB_REC, vel=0.8, nombre="gol_valdano",
+                          texto="ARG 1-0 COR", sub="VALDANO 6'", t_marca=3.7),
+                     dict(desde=252.0, t=2.84, src=COREA, rec=FB_REC, vel=0.8, nombre="gol_valdano2",
+                          texto="ARG 3-0 COR", sub="VALDANO 46'", t_marca=4.6),
+                     dict(desde=102.0, t=4.98, src=COREA, rec=FB_REC, vel=0.9, nombre="gol_ruggeri",
+                          texto="ARG 2-0 COR", sub="RUGGERI 18'", t_marca=6.6)],
+                 hasta=7.0)
+    # 25/11 (FilmCraft: "los tres pases ponelos juntos, así se ven bien"): los tres a la vez en mosaico, en cámara lenta
+    an = min(TV_ANCHO, TV_ALTO * (FB_REC[2] - FB_REC[0]) / (FB_REC[3] - FB_REC[1]))
+    for k, desde in enumerate([49.7, 101.65, 251.65]):
+        x, y, e = MOSAICO[3][k]
+        s.E.append(dict(img=None, x=x, y=y, t=7.0, hasta=10.2, rot=0.0, nombre=f"pase_diego{k + 1}", entrada="corte",
+                        dura=0.05, sonido=False, video=(COREA, desde, 0.4, FB_REC, int(an) // 2 * 2), vdur=3.5,
+                        esc=e, mosaico=True))
+    return s, [(0, 1.0, W / 2, H / 2), (10.2, 1.03, W / 2, 540)]
 
 
 def c2_3():
@@ -775,24 +907,23 @@ def c2_3():
           entrada="golpe", dura=0.1, sonido=SELLO, hasta=w(3.3))
     s.clip(61.0 - (w(5.75) - w(3.4)) * 0.6, w(3.4), w(6.8), ancho=1050, x=700, y=560, rot=1, nombre="penal_altobelli",
            src=ITALIA, rec=IT_REC)
-    s.pon(etiqueta("ALTOBELLI · PENAL", 30), 1520, 300, w(3.6), rot=-1, nombre="altobelli", hasta=w(6.8))
     s.pon(marcador("0 - 1", "ARG · ITA  —  ALTOBELLI 6'", seed=90), 1520, 560, w(5.8), rot=2, nombre="m01",
           entrada="golpe", dura=0.1, sonido=SELLO, hasta=w(6.8))
     # el gol de Diego: corre, se congela en el remate y se dibuja el ángulo y la pelota
     X, Y, AL = 820, 560, 660
     s.clip(270.9 - (w(8.0) - w(6.9)) * 0.6, w(6.9), w(8.05), ancho=int(AL * 1920 / 750), x=X, y=Y, nombre="gol_diego",
            src=ITALIA, rec=IT_REC)
+    # 24/11 (notas en FilmCraft): "pausalo si querés y poné en rojo la trayectoria, pero que no quede pausado": se congela
+    # menos de un segundo con la trayectoria y sigue en cámara lenta hasta que la pelota entra
     s.pon(foto(M / "congelados/italia_angulo.png", AL, caja=IT_REC, seed=91), X, Y, w(8.0), nombre="congelado_italia",
-          entrada="golpe", dura=0.12, sonido=CONGELA)
+          entrada="golpe", dura=0.12, sonido=CONGELA, hasta=w(8.0) + 1.0)
+    s.clip(270.9, w(8.0) + 1.0, 12.8, ancho=int(AL * 1920 / 750), x=X, y=Y, vel=0.4, nombre="gol_diego_lento",
+           src=ITALIA, rec=IT_REC, entrada="corte", dura=0.05)
     dx, dy = en_foto(X, Y, IT_REC, AL, 994, 390)
     s.pon(circulo(150, 170, grosor=7, seed=6), dx, dy, w(8.15), nombre="circulo_diego_italia", entrada="trazo",
           dura=0.3)
     im, cx, cy = trayecto([en_foto(X, Y, IT_REC, AL, *p) for p in ((1010, 440), (1404, 572), (1690, 600))])
-    s.pon(im, cx, cy, w(8.4), nombre="trayecto_pelota", entrada="trazo", dura=0.5)
-    s.pon(C.sello("CASI SIN ÁNGULO", tam=64, rot=-5, seed=92), 560, 190, w(8.0), nombre="sin_angulo",
-          entrada="golpe", dura=0.08, sonido=SELLO)
-    s.pon(etiqueta("DE ZURDA", 40, fondo=ROJO), dx, dy + 150, w(9.0), rot=2, nombre="zurda", entrada="golpe",
-          dura=0.1, sonido=PAPEL)
+    s.pon(im, cx, cy, w(8.1), nombre="trayecto_pelota", entrada="trazo", dura=0.5, hasta=w(8.0) + 1.0)
     s.pon(marcador("1 - 1", "MARADONA 34'", seed=93), 1640, 880, w(9.6), rot=-2, nombre="m11_italia",
           entrada="golpe", dura=0.1, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (w(8.0), 1.0, W / 2, H / 2), (w(9.2), 1.1, 1000, 560),
@@ -815,12 +946,14 @@ def c2_4():
     s.pon(tb, 700, 560, w(5.4), nombre="tabla", sonido=PAPEL, hasta=w(7.3))
     s.pon(circulo(int(a1 + 60), 110, seed=7), 700 - wt / 2 + 14 + 64 * 0.8 + a1 / 2, 560 + dy1 + 8, w(5.6), nombre="circulo_primero", entrada="trazo", dura=0.4,
           hasta=w(7.3))
-    s.pon(C.sello("INVICTO", tam=120, rot=-7, seed=95), 1500, 560, w(6.5), nombre="invicto", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=w(7.3))
+    s.pon(foto(M / "gol_bulgaria.jpg", 330, seed=183), 1500, 320, w(5.8), rot=2, nombre="foto_gol_bulgaria",
+          sonido=PAPEL, hasta=w(7.3))
+    s.pon(foto(M / "burruchaga_bulgaria.jpg", 360, seed=184), 1480, 760, w(6.5), rot=-2, nombre="burruchaga_bulgaria",
+          sonido=PAPEL, hasta=w(7.3))
     s.pon(foto(M / "entrenamiento.jpg", 600, seed=97), 760, 500, w(7.5), rot=-1.5, nombre="entrenamiento_solo",
           sonido=PAPEL)
-    s.pon(C.sello("TODAVÍA", tam=110, rot=-5, seed=96), 1250, 720, w(8.6), nombre="todavia", entrada="golpe",
-          dura=0.08, sonido=SELLO)
+    s.pon(foto(M / "bilardo_valdano.jpg", 420, seed=185), 1440, 640, w(8.6), rot=2.5, nombre="bilardo_grupo",
+          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(7.3), 1.0, W / 2, H / 2), (13.4, 1.07, 1100, 560)]
 
 
@@ -854,15 +987,17 @@ def c3_1():
     # trabado, cerrado: la pila de jugadores en el piso
     s.clip(11.8, w(5.6), w(8.4), ancho=1050, x=740, y=560, rot=1, vel=0.5, nombre="clip_trabado", src=URUGUAY,
            rec=FB_REC)
-    s.pon(C.sello("TRABADO", tam=96, rot=-6, seed=102), 1530, 360, w(5.64), nombre="trabado", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=w(8.4))
-    s.pon(C.sello("CERRADO", tam=96, rot=4, seed=103), 1530, 680, w(6.75), nombre="cerrado", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=w(8.4))
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "uruguay_paysandu.jpg", 420, seed=102), 1530, 540, w(5.64), rot=2, nombre="hinchas_uruguay",
+          sonido=PAPEL, hasta=w(8.4))
     # el gol de Pasculli y el festejo congelado
     s.clip(237.5 - (w(11.55) - w(8.4)) * 0.6, w(8.4), w(12.2), ancho=1100, x=700, y=560, rot=-1, nombre="gol_pasculli_uru",
            src=URUGUAY, rec=FB_REC)
-    s.pon(etiqueta("PEDRO PASCULLI", 34, fondo=ROJO), 1560, 250, w(8.5), rot=-1.5, nombre="pasculli", sonido=PAPEL)
-    s.pon(etiqueta("ANTES DEL ENTRETIEMPO · 42'", 28), 1560, 360, w(9.4), rot=1, nombre="entretiempo")
+    s.pon(etiqueta("PEDRO PASCULLI", 34, fondo=ROJO), 1560, 250, w(8.5), rot=-1.5, nombre="pasculli", sonido=PAPEL,
+          hasta=w(12.3))
+    s.pon(etiqueta("ANTES DEL ENTRETIEMPO · 42'", 28), 1560, 360, w(9.4), rot=1, nombre="entretiempo", hasta=w(12.3))
+    s.pon(foto(M / "pasculli_diego_uru.jpg", 400, seed=98), 1530, 330, w(12.3), rot=2, nombre="pasculli_con_diego",
+          sonido=PAPEL)
     s.pon(foto(M / "congelados/uru_pasculli.png", 520, caja=FB_REC, seed=104), 700, 560, w(12.15), rot=1.5,
           nombre="pasculli_festejo", entrada="golpe", dura=0.12, sonido=CONGELA)
     s.pon(marcador("1 - 0", "ARG · URU  —  PASCULLI 42'", seed=105), 1440, 720, w(11.52), rot=2, nombre="m10_uru",
@@ -886,8 +1021,6 @@ def c3_2():
     s.pon(circulo(330, 380, seed=8), cx, cy, w(4.7), nombre="circulo_tela", entrada="trazo", dura=0.35, hasta=w(6.5))
     s.pon(etiqueta("CAMISETA AZUL", 34, fondo=ROJO), 1600, 300, w(3.4), rot=-1.5, nombre="azul", hasta=w(6.5))
     s.pon(etiqueta("100 % ALGODÓN", 34), 1600, 470, w(4.6), rot=1.5, nombre="algodon", sonido=PAPEL, hasta=w(6.5))
-    s.pon(C.sello("GRUESAS", tam=90, rot=-5, seed=107), 1600, 700, w(5.35), nombre="gruesas", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=w(6.5))
     # el calor y la tonelada: el termómetro, Diego doblado y la pesa que le cae encima
     fin_b = w(9.8)
     s.pon(sin_blanco(COL / "termometro.png", 820, seed=108), 400, 540, w(6.55), rot=-2, nombre="termometro",
@@ -896,15 +1029,14 @@ def c3_2():
     s.pon(foto(M / "congelados/uru_diego_agachado.png", 600, caja=FB_REC, seed=109), 1220, 600, w(7.4), rot=1,
           nombre="diego_agachado", hasta=fin_b)
     s.pon(sin_blanco(COL / "pesa_ton.png", 330, seed=110), 1300, -300, w(7.9), rot=-4, nombre="pesa", entrada="corte",
-          dura=0.1, mov=[(w(7.9), w(8.15), 0, 700, "lineal", 0)], sonido=False, hasta=fin_b)
-    s.pon(etiqueta("PESABAN UNA TONELADA", 34), 1220, 960, w(8.4), rot=-1, nombre="tonelada", sonido=PESA,
-          hasta=fin_b)
+          dura=0.1, mov=[(w(7.9), w(8.15), 0, 700, "lineal", 0)], sonido=PESA, hasta=fin_b)
     # empapados: al final, doblados
     s.clip(451.4, w(9.8), 13.6, ancho=1100, x=760, y=560, rot=-1, vel=0.4, nombre="clip_empapados", src=URUGUAY,
            rec=FB_REC)
     s.pon(etiqueta("MINUTO 79", 30), 1560, 230, w(10.0), rot=2, nombre="minuto79")
-    s.pon(C.sello("EMPAPADOS", tam=100, rot=-6, seed=111), 1380, 840, w(10.97), nombre="empapados", entrada="golpe",
-          dura=0.08, sonido=SELLO)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "gol_uruguay.jpg", 340, seed=111), 1530, 800, w(10.97), rot=2, nombre="foto_uruguay_azul",
+          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(8.1), 1.0, W / 2, H / 2), (w(9.6), 1.08, 1220, 520),
                (w(9.8), 1.0, W / 2, H / 2), (13.6, 1.05, 900, 560)]
 
@@ -922,8 +1054,6 @@ def c3_3():
     fin_b = w(5.05)
     s.pon(etiqueta("19 DE JUNIO DE 1986", 56), W / 2, 330, w(3.96), rot=-2, nombre="fecha_c3", entrada="golpe",
           dura=0.1, sonido=PAPEL, hasta=fin_b)
-    s.pon(C.sello("FALTAN 3 DÍAS", tam=110, rot=-5, seed=113), W / 2, 600, w(4.3), nombre="tres_dias",
-          entrada="golpe", dura=0.08, sonido=SELLO, hasta=fin_b)
     # Bilardo -> Moschella (no hay foto suya: ficha en un recorte de diario)
     fin_c = w(8.1)
     s.pon(foto(M / "eg_bilardo86.jpg", 640, caja=(4, 0, 546, 729), seed=114), 470, 540, w(5.14), rot=-1.5,
@@ -948,8 +1078,8 @@ def c3_3():
     s.pon(etiqueta("CIUDAD DE MÉXICO · 1986", 30), 1000, 960, w(9.9), rot=-1, nombre="cdmx", hasta=fin_d)
     # a buscar camisetas... en una tienda
     s.pon(sin_blanco(COL / "tienda.png", 620, seed=119), W / 2, 620, w(11.9), nombre="tienda", sonido=PAPEL)
-    s.pon(C.sello("EN UNA TIENDA", tam=90, rot=-6, seed=120), 1280, 920, w(12.6), nombre="en_una_tienda",
-          entrada="golpe", dura=0.08, sonido=SELLO)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    # 25/11 (FilmCraft: "qué es esa foto de esas vigas? sacala"): fuera negocio_df (df86_calle4)
     return s, [(0, 1.0, W / 2, H / 2), (w(11.3), 1.0, W / 2, H / 2), (15.4, 1.08, W / 2, 640)]
 
 
@@ -959,15 +1089,19 @@ def c3_4():
     s = Escena("p4_4", 19.8)
     fin_a = w(6.3)
     lisa = COL / "camiseta_lisa.png"
-    s.pon(sin_blanco(lisa, 520, seed=121), 640, 590, w(0.6), rot=-3, nombre="modelo1", sonido=PAPEL, hasta=w(2.8))
+    # 24/11 (notas en FilmCraft): "son iguales las camisetas": el modelo 1 de otro azul y con cuello redondo
+    s.pon(sin_blanco(COL / "camiseta_modelo1.png", 520, seed=121), 640, 590, w(0.6), rot=-3, nombre="modelo1",
+          sonido=PAPEL, hasta=w(2.8))
     s.pon(etiqueta("MODELO 1", 30), 640, 900, w(0.7), rot=1, nombre="modelo1_tira", hasta=w(2.8))
     s.pon(sin_blanco(lisa, 520, seed=122), 1300, 590, w(0.9), rot=3, nombre="modelo2", sonido=PAPEL, hasta=fin_a)
     s.pon(etiqueta("MODELO 2", 30), 1300, 900, w(1.0), rot=-1, nombre="modelo2_tira", hasta=fin_a)
     s.pon(circulo(560, 600, seed=9), 1300, 590, w(2.3), nombre="circulo_modelo", entrada="trazo", dura=0.4,
           hasta=fin_a)
-    s.pon(foto(M / "diego_bulgaria2.jpg", 360, seed=123), 560, 430, w(3.0), rot=-2, nombre="diego_elige", hasta=fin_a)
+    # 25/11 (FilmCraft: "una de maradona hablando, siendo reporteado en ese mundial"): entrevista en México 86 (N+)
+    s.clip(61.0, w(3.0), fin_a, ancho=640, x=560, y=400, rot=-2, vel=1.0, nombre="diego_entrevista", src=NMAS,
+           rec=NMAS_REC, chico=True)
     s.pon(diario("«Con esta le ganamos\na Inglaterra»", 600, 46, resaltar=True, arriba="MARADONA", seed=124),
-          560, 800, w(3.9), rot=-1.5, nombre="cita_diego", sonido=PAPEL, hasta=fin_a)
+          560, 820, w(3.9), rot=-1.5, nombre="cita_diego", sonido=PAPEL, hasta=fin_a)
     # compraron 38: una camisetita por cada una
     fin_b = w(7.6)
     chica = sin_blanco(lisa, 92, seed=125)
@@ -999,8 +1133,9 @@ def c3_4():
     nx, ny = en_foto(X, Y, ING_NUMERO, AL, 700, 430)
     s.pon(circulo(760, 440, seed=11), nx, ny, w(10.3), nombre="circulo_numero", entrada="trazo", dura=0.4,
           hasta=fin_d)
-    s.pon(etiqueta("NÚMEROS PLATEADOS", 36, fondo=ROJO), 1500, 900, w(10.5), rot=-1.5, nombre="plateados",
-          sonido=PAPEL, hasta=fin_d)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "camiseta_10_plateado.jpg", 340, caja=(300, 0, 1000, 800), seed=134), 1580, 780, w(10.5), rot=-2,
+          nombre="camiseta_plateada", sonido=PAPEL, hasta=fin_d)
     # como en el fútbol americano
     fin_e = w(14.6)
     s.pon(foto(COL / "ing_365.5.png", 380, caja=ING_NUMERO, seed=130), 540, 500, w(12.36), rot=-1.5,
@@ -1008,14 +1143,12 @@ def c3_4():
     s.pon(sin_blanco(COL / "futbol_americano.png", 760, seed=131), 1480, 520, w(12.6), rot=2,
           nombre="futbol_americano", sonido=PAPEL, hasta=fin_e)
     s.pon(titulo("=", 180, resaltar=False), 1080, 470, w(13.0), nombre="igual", hasta=fin_e)
-    s.pon(etiqueta("COMO EN EL FÚTBOL AMERICANO", 34), W / 2, 960, w(13.2), rot=-1, nombre="americano", hasta=fin_e)
     # la foto más famosa del siglo
     X, Y, AL = W / 2, 520, 820
     s.pon(foto(M / "mano_dios2.jpg", AL, seed=132), X, Y, w(14.7), rot=-1, nombre="foto_del_siglo", sonido=PAPEL)
     s.pon(circulo(200, 300, seed=12), X + (650 - 1133 / 2) * AL / 823, Y + (310 - 823 / 2) * AL / 823, w(15.3),
           nombre="circulo_camiseta", entrada="trazo", dura=0.4)
-    s.pon(C.sello("LA FOTO DEL SIGLO", tam=80, rot=-5, seed=133), 1250, 900, w(17.1), nombre="foto_siglo",
-          entrada="golpe", dura=0.08, sonido=SELLO)
+    # 25/11 (FilmCraft): "la otra foto del equipo está de más ahí" -> fuera equipo_azul_azteca
     return s, [(0, 1.0, W / 2, H / 2), (w(14.6), 1.0, W / 2, H / 2), (19.8, 1.1, 1030, 470)]
 
 
@@ -1023,10 +1156,12 @@ CAPITULO3 = [c3_1, c3_2, c3_3, c3_4]
 
 
 # ───────────── capítulo 4: La guerra (Malvinas, Rattín 66, el Azteca, el primer tiempo) ─────────────
-VOCES_C4 = ["3b879db30fe787e1", "97a9d4c2074fe58e", "35794b41895b847d", "fa7c794b871522b1",
+VOCES_C4 = ["3b879db30fe787e1", "97a9d4c2074fe58e", "35794b41895b847d", "2ada166affc58d18",   # 24/11: "más simbólico"
             "e02fb8be52b34aff"]   # guion_j 21-25
 BAN = M / "intro/banderas"
 RATTIN = M / "fuentes/rattin1966.mp4"
+NMAS = M / "fuentes/diego_entrevista86.mp4"   # 25/11: archivo N+ (Maradona en México 86: entrevista, entrenamientos)
+NMAS_REC = (0, 0, 1660, 940)               # sin el logo N+ ni "Imagen Archivo N+" de abajo
 RAT_REC = (60, 0, 1040, 720)                # sin el logo de DeporTV (arriba a la derecha)
 RAT_REC2 = (0, 110, 1280, 720)
 ING1 = M / "fuentes/inglaterra_completo.mp4"
@@ -1052,8 +1187,9 @@ def c4_1():
           sonido=SOBRIO, hasta=fin_a)
     s.pon(foto(BAN / "england.png", 330, seed=141), 1320, 520, w(4.38), rot=3, nombre="bandera_ing",
           sonido=SOBRIO, hasta=fin_a)
-    s.pon(C.sello("GUERRA", tam=120, rot=-5, seed=142), W / 2, 820, w(5.83), nombre="guerra", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=fin_a)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "malv_izamiento.jpg", 300, seed=142), W / 2, 830, w(5.83), rot=-1.5, nombre="guerra_foto",
+          sonido=SOBRIO, hasta=fin_a)
     # "¿Por qué? Por las Malvinas": la Tierra en 3D, la cámara baja al Atlántico Sur y se marcan las islas
     g = globo.Globo(pais="Falkland Islands", centro=(-51.5, -64.0), desde_lon=-25, r0=330, r1=7000,
                     t_zoom=(0.2, 1.9), t_marca=2.0, recorte=(-62, -38, -80, -48))
@@ -1132,7 +1268,9 @@ def c4_2():
         cx, cy = en_foto(X, Y, (0, 0, 960, 600), AL, px, py)
         s.pon(circulo(int(r * AL / 600), int(r * 1.2 * AL / 600), seed=20 + k), cx, cy, w(18.75) + k * 0.3,
               nombre=f"circulo_chico{k + 1}", entrada="trazo", dura=0.35)
-    s.pon(titulo("18 y 19\naños", 120), 1560, 400, w(19.42), nombre="dieciocho")
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "malvinas_soldados.jpg", 460, seed=152), 1560, 420, w(19.42), rot=2, nombre="soldados_chicos",
+          sonido=SOBRIO)
     s.pon(etiqueta("SERVICIO MILITAR", 34, fondo=ROJO), 1560, 680, w(21.51), rot=1.5, nombre="servicio")
     return s, [(0, 1.0, W / 2, H / 2), (w(17.2), 1.0, W / 2, H / 2), (23.6, 1.06, 820, 520)]
 
@@ -1142,20 +1280,21 @@ def c4_3():
     en Wembley echaron a Rattín, que se negó a irse, y el técnico inglés llamó animales a los argentinos."""
     s = Escena("p5_3", 17.4)
     fin_a = w(4.6)
-    for k, (n, x, y) in enumerate([("diego_corea2.jpg", 330, 470), ("valdano_grito.jpg", 640, 560),
-                                   ("ruggeri_festejo.jpg", 950, 470)]):
-        s.pon(foto(M / n, 280, seed=151 + k), x, y, w(0.1) + k * 0.25, rot=(-1) ** k * 2, nombre=f"jugador_{n.split('.')[0]}",
-              sonido=SOBRIO if k == 0 else False, hasta=fin_a)
-    s.pon(etiqueta("LOS JUGADORES", 30), 620, 820, w(0.25), rot=-1, nombre="los_jugadores", hasta=fin_a)
+    # 25/11 (FilmCraft: "porque esa foto con korea, pone fotos de los jugadores haciendo jueguitos"): entrenamientos
+    # de la Selección en México 86 (archivo N+): Diego con la pelota ante los hinchas y el plantel pasándosela
+    s.clip(13.4, w(0.1), fin_a, ancho=640, x=480, y=380, rot=-2, vel=0.8, nombre="jueguitos_diego", src=NMAS,
+           rec=NMAS_REC, chico=True)
+    s.clip(120.0, w(0.6), fin_a, ancho=640, x=900, y=720, rot=1.5, vel=0.8, nombre="jueguitos_plantel", src=NMAS,
+           rec=NMAS_REC, chico=True)
+    s.pon(etiqueta("LOS JUGADORES", 30), 300, 640, w(0.25), rot=-1, nombre="los_jugadores", hasta=fin_a)
     s.pon(diario("«Es solo fútbol»", 620, 64, resaltar=True, seed=154), 1450, 400, w(0.9), rot=1.5,
           nombre="solo_futbol", sonido=PAPEL, hasta=fin_a)
-    s.pon(C.sello("NADIE LES CREÍA", tam=84, rot=-5, seed=155), 1450, 720, w(2.98), nombre="nadie_creia",
-          entrada="golpe", dura=0.08, sonido=SELLO, hasta=fin_a)
     fin_b = w(9.5)
-    s.pon(foto(M / "argentina1966.jpg", 560, seed=155), W / 2, 460, w(5.9), rot=-1.5, nombre="seleccion_66",
+    s.pon(foto(M / "argentina1966.jpg", 560, seed=155), 640, 500, w(5.9), rot=-1.5, nombre="seleccion_66",
           sonido=SOBRIO, hasta=fin_b)
-    s.pon(C.sello("1966", tam=130, rot=-6, seed=156), W / 2, 790, w(8.08), nombre="sello_66", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=fin_b)
+    # 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "rattin_banderin.jpg", 460, seed=156), 1400, 560, w(8.08), rot=2, nombre="rattin_66",
+          sonido=PAPEL, hasta=fin_b)
     # Wembley: el árbitro lo echa; se congela; se niega a irse
     fin_c = w(13.5)
     X, Y, AL = 640, 540, 680
@@ -1171,19 +1310,17 @@ def c4_3():
     s.pon(etiqueta("WEMBLEY · 1966", 30), 1500, 330, w(10.5), rot=1, nombre="wembley", hasta=fin_c)
     s.clip(38.5, w(11.24), fin_c, ancho=760, x=1480, y=640, rot=2, vel=0.6, nombre="clip_se_nego", src=RATTIN,
            rec=RAT_REC2)
-    s.pon(C.sello("SE NEGÓ A IRSE", tam=72, rot=-4, seed=158), 1480, 960, w(11.6), nombre="se_nego",
-          entrada="golpe", dura=0.08, sonido=SELLO, hasta=fin_c)
     # "animales"
-    s.pon(etiqueta("EL TÉCNICO INGLÉS", 34), W / 2, 260, w(13.6), rot=-1.5, nombre="tecnico_ingles", sonido=PAPEL)
-    s.pon(diario("«Animales»", 760, 120, resaltar=True, arriba="ALF RAMSEY · DT DE INGLATERRA · 1966", seed=159),
-          W / 2, 580, w(14.52), rot=-1, nombre="animales", entrada="golpe", dura=0.12, sonido=SELLO)
+    s.pon(foto(M / "ramsey66.jpg", 600, seed=158), 520, 540, w(13.6), rot=-1.5, nombre="ramsey", sonido=PAPEL)
+    s.pon(diario("«Animales»", 560, 110, resaltar=True, arriba="ALF RAMSEY · 1966", seed=159),
+          1440, 560, w(14.52), rot=-1, nombre="animales", entrada="golpe", dura=0.12, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (w(13.5), 1.0, W / 2, H / 2), (17.4, 1.08, W / 2, 580)]
 
 
 def c4_4():
     """22 de junio, al mediodía, bajo el sol de México. Estadio Azteca: 114 mil personas. El partido más cargado de
     la historia de los Mundiales."""
-    s = Escena("p5_4", 11.6)
+    s = Escena("p5_4", 13.4)
     fin_a = w(4.0)
     s.pon(etiqueta("22 DE JUNIO DE 1986", 50), 620, 220, w(0.03), rot=-1.5, nombre="veintidos", entrada="golpe",
           dura=0.1, sonido=PAPEL, hasta=fin_a)
@@ -1205,7 +1342,7 @@ def c4_4():
     s.pon(foto(BAN / "england.png", 260, seed=164), 1300, 720, w(8.62), rot=3, nombre="ban_ing_azteca")
     s.pon(marcador("ARG  vs  ING", "CUARTOS · AZTECA", seed=165), W / 2, 760, w(9.68), rot=-2, nombre="vs_ing",
           entrada="golpe", dura=0.1, sonido=SELLO)
-    return s, [(0, 1.0, W / 2, H / 2), (w(7.6), 1.0, W / 2, H / 2), (11.6, 1.07, W / 2, 600)]
+    return s, [(0, 1.0, W / 2, H / 2), (w(7.6), 1.0, W / 2, H / 2), (13.4, 1.07, W / 2, 600)]
 
 
 def c4_5():
@@ -1218,9 +1355,8 @@ def c4_5():
           dura=0.1, sonido=SELLO)
     s.clip(1616.0, w(0.1), w(5.04), ancho=ancho, x=X, y=Y, rot=-1, vel=0.6, nombre="clip_cerraba", src=ING1,
            rec=ING1_REC)
-    s.pon(etiqueta("INGLATERRA CERRABA", 32, fondo=ROJO), 1520, 520, w(2.36), rot=-1, nombre="cerraba",
-          sonido=PAPEL, hasta=w(5.04))
-    s.pon(etiqueta("TODOS LOS CAMINOS", 32), 1520, 620, w(3.74), rot=1, nombre="caminos", hasta=w(5.04))
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    # 24/11 (notas en FilmCraft): sin la foto del equipo ("no tiene nada que ver")
     # Diego con la pelota: corre lento y se congela con los dos ingleses encima
     s.clip(1920.0 - (w(8.04) - w(5.04)) * 0.5, w(5.04), w(8.1), ancho=ancho, x=X, y=Y, rot=1, vel=0.5,
            nombre="clip_dos_ingleses", src=ING1, rec=ING1_REC)
@@ -1232,8 +1368,6 @@ def c4_5():
               nombre=f"circulo_ingles{k + 1}", entrada="trazo", dura=0.3)
     dx, dy = en_foto(X, Y, ING1_REC, AL, 575, 330)
     s.pon(etiqueta("DIEGO", 30), dx, dy - 120, w(5.2), rot=-2, nombre="diego_tira")
-    s.pon(etiqueta("DOS INGLESES ENCIMA", 40, fondo=ROJO), 1520, 820, w(8.71), rot=-1.5, nombre="dos_ingleses",
-          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(8.0), 1.0, W / 2, H / 2), (10.0, 1.1, 760, 560)]
 
 
@@ -1257,7 +1391,7 @@ def ancho_de(rec, alto):
     return int(alto * (rec[2] - rec[0]) / (rec[3] - rec[1]))
 
 
-def jugada(s, pre, tramos, d, X=690, Y=540, AL=700):
+def jugada(s, pre, tramos, d, X=690, Y=540, AL=700, nombres=False, quieto=False):
     """Una jugada contada sobre papel: tramos de video y cuadros congelados (agrandados, con círculos rojos sobre
     cada jugador y su nombre en tira) uno detrás de otro en el mismo lugar. tramos: ("v", n, t0, dur) o
     ("f", n, t0, dur, [(l, t, w, h, nombre, detalle), ...]) con tiempos de la composición vieja; d = corrimiento."""
@@ -1265,14 +1399,29 @@ def jugada(s, pre, tramos, d, X=690, Y=540, AL=700):
     for k, tr in enumerate(tramos):
         kind, n, t0, du = tr[:4]
         a, b = t0 + d, t0 + d + du
-        if kind == "v":
+        if kind == "v" and quieto:                 # 25/11 (Content ID): congelados en vez de video corriendo
+            partes = tr[4] if len(tr) > 4 else [(0.0, 0.0, 1.0)]
+            for j, (desde, tl, vel) in enumerate(partes):
+                fin = a + partes[j + 1][1] if j + 1 < len(partes) else b
+                quietos(s, AS / f"iv_{pre}_s{n}.mp4", FULL, desde, max(0.0, a + tl), fin, vel=vel, alto=AL, X=X, Y=Y,
+                        pre=f"iv_{pre}_s{n}_{j}", cada=0.9)
+        elif kind == "v" and len(tr) > 4:            # partes del tramo: [(desde, t_local, vel), ...] (sin repetir planos)
+            partes = tr[4]
+            for j, (desde, tl, vel) in enumerate(partes):
+                fin = a + partes[j + 1][1] if j + 1 < len(partes) else b + 0.05
+                s.clip(desde, a + tl, fin + (0.05 if j + 1 < len(partes) else 0), ancho=an, x=X, y=Y, vel=vel,
+                       nombre=f"{pre}_tramo{n}" + (f"_{j + 1}" if j else ""), src=AS / f"iv_{pre}_s{n}.mp4",
+                       rec=FULL, entrada="corte", dura=0.05)
+        elif kind == "v":
             s.clip(0.0, a, b + 0.05, ancho=an, x=X, y=Y, vel=1.0, nombre=f"{pre}_tramo{n}", src=AS / f"iv_{pre}_s{n}.mp4",
                    rec=FULL, entrada="corte", dura=0.05)
         else:
             s.pon(foto(AS / f"iv_{pre}_f{n}.png", AL, seed=300 + k), X, Y, max(0, a), nombre=f"{pre}_congelado{n}",
                   entrada="golpe", dura=0.1, sonido=CONGELA, hasta=b + 0.05)
             puestos = []
-            for j, (l, t, w_, h_, nm, det) in enumerate(tr[4]):
+            # 24/11 (notas en FilmCraft): "sacá todos esos textos que repiten sobre la cancha lo que dice el narrador"
+            # y "los nombres fijos de los jugadores": sin tiras ni detalles (nombres=True los vuelve a poner)
+            for j, (l, t, w_, h_, nm, det) in enumerate(tr[4] if nombres else []):
                 cx, cy = en_foto(X, Y, FULL, AL, l + w_ / 2, t + h_ / 2)
                 sc = AL / 1080
                 arriba, abajo = cy - h_ * sc * 0.55 - 26, cy + h_ * sc * 0.55 + 26
@@ -1287,8 +1436,29 @@ def jugada(s, pre, tramos, d, X=690, Y=540, AL=700):
                           nombre=f"detalle_{nm.lower()}_{n}", hasta=b + 0.05)
 
 
+def quietos(s, src, rec, desde, t0, t1, vel=1.0, alto=760, X=960, Y=540, pre="q", cada=1.0, apila=3):
+    """25/11 (Content ID de FIFA bloqueó el video por los tramos con video corriendo de la transmisión): el tramo
+    se cuenta con cuadros CONGELADOS que se apilan sobre el papel (uno cada `cada` s, corridos y girados), como
+    p7_6/p9_8, que pasaron sin reclamo. desde = segundo de la fuente en t0; vel = velocidad del tramo original."""
+    import subprocess
+    t, k = t0, 0
+    while t < t1 - 0.25:
+        ts = desde + (t - t0) * vel
+        f = CONG / f"{pre}_{ts:.2f}.png"
+        if not f.exists():
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{ts:.3f}", "-i", str(src), "-frames:v", "1", str(f)],
+                           check=True)
+        dx, dy = ((-60, -30), (50, 20), (-20, 40), (70, -40), (-70, 10), (30, -20))[k % 6]
+        s.pon(foto(f, alto, caja=rec, seed=400 + k), X + dx, Y + dy, t, rot=(-2.5, 2, -1, 3, -2, 1.5)[k % 6],
+              nombre=f"{pre}_quieto{k + 1}", entrada="golpe", dura=0.08, sonido=PAPEL if k % 2 == 0 else False,
+              hasta=min(t1, t + cada * apila) + 0.05, chico=True)
+        t += cada
+        k += 1
+
+
 # ───── capítulo 5: La mano de Dios ─────
-VOCES_C5 = ["087b9e41a2e07794", REL / "vh_mano.mp3", "65a22c301ac9979b", "9a219fe79fb89547", "2eea69ac3d3b8ce6"]
+VOCES_C5 = ["087b9e41a2e07794", REL / "vh_mano.mp3", "65a22c301ac9979b", "a92e50edb13f43d7", "2eea69ac3d3b8ce6"]
+# 24/11: p6_4 con "no lo ve... y es gol" (el "¡Gol!" del narrador sonaba raro)
 
 
 def c5_1():
@@ -1308,10 +1478,6 @@ def c5_1():
     s.pon(etiqueta("ARGENTINA-INGLATERRA", 30), 1620, 200, w(0.0), rot=-1.5, nombre="partido_mano")
     s.pon(C.sello("51'", tam=76, rot=-6, seed=200), 1620, 400, w(0.57), nombre="minuto51", entrada="golpe",
           dura=0.08, sonido=SELLO)
-    s.pon(etiqueta("BUSCA A VALDANO", 28), 1620, 600, w(3.54), rot=1.5, nombre="busca_valdano", hasta=w(7.7))
-    s.pon(etiqueta("SE LA TIRA PARA ATRÁS", 28, fondo=ROJO), 1620, 700, w(7.98), rot=-1, nombre="para_atras",
-          hasta=w(13.8))
-    s.pon(etiqueta("20 CM MÁS ALTO", 30), 1620, 800, w(11.88), rot=1, nombre="veinte_cm", hasta=w(16.3))
     return s, [(0, 1.0, W / 2, H / 2), (18.6, 1.04, 800, 520)]
 
 
@@ -1358,16 +1524,15 @@ def c5_4():
     X, AL = 700, 680
     s.clip(52.0, w(0.0), w(4.76), ancho=ancho_de(FULL, AL), x=X, y=540, vel=0.6, nombre="clip_no_lo_ve", src=INGF,
            rec=FULL)
-    s.pon(etiqueta("ALÍ BIN NASSER", 34, fondo=ROJO), 1560, 230, w(0.84), rot=-1.5, nombre="bin_nasser", sonido=PAPEL,
+    # 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "bin_nasser_capitanes.jpg", 320, caja=(240, 0, 960, 800), seed=205), 1560, 330, w(0.84), rot=2,
+          nombre="bin_nasser_foto", sonido=PAPEL, hasta=w(6.6))
+    s.pon(etiqueta("ALÍ BIN NASSER · ÁRBITRO · TÚNEZ", 26, fondo=ROJO), 1560, 540, w(1.0), rot=-1.5, nombre="bin_nasser",
           hasta=w(6.6))
-    s.pon(etiqueta("ÁRBITRO · TÚNEZ", 26), 1560, 320, w(1.2), rot=1, nombre="arbitro_tunez", hasta=w(6.6))
-    s.pon(C.sello("NO LO VE", tam=96, rot=-5, seed=205), 1560, 500, w(2.48), nombre="no_lo_ve", entrada="golpe",
-          dura=0.08, sonido=SELLO, hasta=w(6.6))
-    s.pon(marcador("1 - 0", "MARADONA · 51'", seed=206), 1560, 760, w(3.8), rot=2, nombre="m10_mano", entrada="golpe",
+    s.pon(marcador("1 - 0", "MARADONA · 51'", seed=206), 1560, 800, w(3.8), rot=2, nombre="m10_mano", entrada="golpe",
           dura=0.1, sonido=SELLO, hasta=w(6.6))
     s.clip(276.8, w(4.76), w(6.6), ancho=ancho_de(FB_REC, AL), x=X, y=540, vel=0.6, nombre="clip_protestan", src=ING,
            rec=FB_REC, entrada="corte", dura=0.05)
-    s.pon(etiqueta("LOS INGLESES PROTESTAN", 30), X, 220, w(5.28), rot=-1, nombre="protestan", hasta=w(6.6))
     s.clip(274.6, w(6.6), 12.4, ancho=ancho_de(FB_REC, AL), x=X, y=540, vel=0.45, nombre="clip_abrazo", src=ING,
            rec=FB_REC, entrada="corte", dura=0.05)
     s.pon(diario("«Vengan a abrazarme,\nque si no,\nno lo cobra»", 620, 52, resaltar=True,
@@ -1392,8 +1557,8 @@ def c5_5():
           hasta=fin_a)
     s.pon(foto(M / "shilton.jpg", 560, seed=211), 600, 520, w(7.28), rot=-1.5, nombre="shilton_foto", sonido=PAPEL)
     s.pon(etiqueta("PETER SHILTON", 34, fondo=ROJO), 600, 870, w(7.4), rot=1, nombre="shilton_nombre")
-    s.pon(C.sello("NUNCA LO PERDONÓ", tam=80, rot=-5, seed=212), 1400, 380, w(7.99), nombre="nunca_perdono",
-          entrada="golpe", dura=0.08, sonido=SELLO)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "mano_dios.jpg", 560, seed=212), 1380, 520, w(7.99), rot=2, nombre="shilton_mano", sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(7.2), 1.0, W / 2, H / 2), (14.2, 1.05, W / 2, 540)]
 
 
@@ -1401,17 +1566,17 @@ CAPITULO5 = [c5_1, c5_2, c5_3, c5_4, c5_5]
 
 
 # ───── capítulo 6: El gol del siglo ─────
-VOCES_C6 = ["193a1d3d754a61e4", "a90c417d89720671", "01d89d547885ccef", REL / "vh_siglo_corto.mp3", "a07247256220d036",
+VOCES_C6 = ["193a1d3d754a61e4", "a90c417d89720671", "01d89d547885ccef", REL / "vh_siglo_completo.mp3", "107fb709f3394c85",
             "5f7679f5af790598", REL / "vh_final.mp3", "09eb805429f4263c", "2f76d1efccf86106"]
 
 
 def c6_1():
     """Cuatro minutos después, pasó lo otro."""
     s = Escena("p7_1", 3.6)
-    s.clip(264.0, 0.0, 3.6, ancho=ancho_de(FULL, 700), x=W / 2, y=600, vel=0.5, nombre="clip_previa_siglo", src=INGF,
+    # 25/11 (FilmCraft: "el video empieza dos veces"): antes era el arranque de la jugada (264 s), que p7_2 vuelve
+    # a empezar. Ahora: Diego en primer plano (238.8-242 s, antes de la jugada); el sello 55' queda solo en p7_2
+    s.clip(238.8, 0.0, 3.6, ancho=ancho_de(FULL, 700), x=W / 2, y=600, vel=0.9, nombre="clip_diego_previa", src=INGF,
            rec=FULL)
-    s.pon(C.sello("55'", tam=76, rot=-6, seed=229), 1600, 200, w(0.06), nombre="cuatro_minutos", entrada="golpe",
-          dura=0.08, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (3.6, 1.04, W / 2, 560)]
 
 
@@ -1421,21 +1586,19 @@ def c6_2():
     s = Escena("p7_2", 23.9)
     jugada(s, "siglo", [("v", 0, 0, 2.5),
                         ("f", 1, 2.5, 2.5, [(1140, 330, 120, 200, "MARADONA", "EN SU PROPIO CAMPO")]),
-                        ("v", 2, 5.0, 7.6),
+                        # 20/11 (nota: "acá se repite el video dos veces"): la fuente muestra el giro ante Beardsley
+                        # y Reid abierto (0-2.95) y otra vez en primer plano (3.0-4.4): se salta la repetición
+                        ("v", 2, 5.0, 7.6, [(0.0, 0.0, 1.0), (4.4, 2.95, 0.7)]),
                         ("f", 3, 12.6, 2.3, [(440, 470, 330, 363, "BUTCHER", "AL PISO"),
                                              (980, 450, 187, 363, "MARADONA", None),
                                              (1370, 520, 198, 363, "FENWICK", "LLEGA TARDE")]),
                         ("v", 4, 14.9, 2.5),
                         ("f", 5, 17.4, 2.2, [(310, 360, 132, 209, "SHILTON", "LO DEJA SENTADO"),
                                              (1318, 324, 121, 209, "MARADONA", None)]),
-                        ("v", 6, 19.6, 4.4)], V - 0.6)
+                        ("v", 6, 19.6, 4.4)], V - 0.6, quieto=True)   # 25/11: Content ID de FIFA (7:56-8:19)
     s.pon(C.sello("55'", tam=76, rot=-6, seed=213), 1620, 150, w(0.61), nombre="minuto55", entrada="golpe", dura=0.08,
           sonido=SELLO)
-    s.pon(etiqueta("ENRIQUE → MARADONA", 26), 1620, 300, w(1.44), rot=1, nombre="enrique_pase")
-    for k, (nm, t) in enumerate([("BEARDSLEY", 6.72), ("REID", 7.26), ("BUTCHER", 10.72), ("FENWICK", 12.78),
-                                 ("SHILTON", 15.87), ("BUTCHER", 19.17)]):
-        s.pon(etiqueta(nm, 30, fondo=ROJO if k % 2 else TINTA, seed=k), 1620, 420 + k * 95, w(t), rot=(-1) ** k * 2,
-              nombre=f"dejado_{k + 1}", entrada="golpe", dura=0.08, sonido=PAPEL)
+    # 24/11 (notas en FilmCraft): sin los textos de la jugada (Enrique → Maradona, Beardsley, Reid...): el relato ya los dice
     s.pon(marcador("2 - 0", "MARADONA · 55'", seed=214), 760, 900, w(21.8), rot=-2, nombre="m20_siglo",
           entrada="golpe", dura=0.1, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (23.9, 1.04, 900, 560)]
@@ -1470,51 +1633,131 @@ def c6_3():
     return s, [(0, 1.0, W / 2, H / 2), (w(12.4), 1.0, W / 2, H / 2), (19.8, 1.05, 800, 520)]
 
 
+def envolvente(ruta, fps=30):
+    """Volumen (0..1) del audio, un valor por cuadro, para dibujar la radio que suena."""
+    import subprocess
+    raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(ruta), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                         capture_output=True, check=True).stdout
+    a = np.frombuffer(raw, np.int16).astype("float32") / 32768
+    n = 16000 // fps
+    r = np.sqrt(np.array([np.mean(a[i:i + n] ** 2) for i in range(0, len(a) - n, n)]) + 1e-9)
+    lo, hi = np.percentile(r, 20), np.percentile(r, 99.7)      # el griterío de fondo queda abajo: se mueve la voz
+    r = np.clip((r - lo) / (hi - lo + 1e-9), 0, 1) ** 1.5
+    return r
+
+
+def radio_sonando(ruta, cx, cy, ancho, fps=30):
+    """24/11 (FilmCraft): el relato se escucha "en la radio": ondas de tinta que salen a los dos lados de la radio y una
+    tira de barras roja (el audio) debajo, todo al ritmo del relato real. fn(dt) -> RGBA W×H."""
+    env = envolvente(ruta, fps)
+    nb, x0, x1, yb = 48, cx - ancho / 2, cx + ancho / 2, cy
+
+    def fn(dt):
+        k = int(dt * fps)
+        im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        d = ImageDraw.Draw(im)
+        v = float(env[min(max(k, 0), len(env) - 1)])
+        # ondas: tres arcos por lado que se abren y se apagan con el volumen
+        for lado in (-1, 1):
+            ox = cx + lado * (ancho / 2 + 20)
+            for j in range(3):
+                fase = (dt * 1.6 + j / 3) % 1.0
+                r = 40 + fase * 150
+                al = int(255 * (1 - fase) * min(1.0, 0.25 + v))
+                if al < 8:
+                    continue
+                a0, a1 = (-40, 40) if lado > 0 else (140, 220)
+                d.arc([ox - r, cy - 260 - r, ox + r, cy - 260 + r], a0, a1, fill=TINTA + (al,), width=7)
+        # barras del audio
+        paso = (x1 - x0) / nb
+        for i in range(nb):
+            kk = k - (nb - 1 - i) * 2
+            e = float(env[kk]) if 0 <= kk < len(env) else 0.0
+            e *= 0.75 + 0.25 * np.sin(i * 1.7 + kk * 0.9)          # que no sean todas iguales
+            h = 8 + max(0.0, e) * 120
+            xa = x0 + i * paso
+            d.rounded_rectangle([xa + 2, yb - h / 2, xa + paso - 3, yb + h / 2], radius=3, fill=ROJO + (235,))
+        return im
+    return fn
+
+
 def c6_4():
-    """(Relato original de Víctor Hugo Morales del gol del siglo: la jugada entera y las repeticiones)."""
-    s = Escena("p7_4", 29.4)
-    X, AL = 700, 700
-    s.clip(267.5, w(0.0), w(14.0), ancho=ancho_de(FULL, AL), x=X, y=540, vel=1.0, nombre="clip_siglo_entero",
-           src=INGF, rec=FULL)
-    s.pon(foto(M / "victor_hugo.jpg", 300, seed=227), 1620, 300, w(0.3), rot=2, nombre="vh_cara_siglo", sonido=PAPEL,
-          hasta=w(14.0))
-    s.pon(etiqueta("VÍCTOR HUGO MORALES", 30, fondo=ROJO), 1620, 510, w(0.5), rot=-1.5, nombre="vh_nombre_siglo",
-          hasta=w(14.0))
-    s.pon(etiqueta("RELATO ORIGINAL · 22/6/1986", 24), 1620, 600, w(0.7), rot=1, nombre="vh_fecha_siglo", hasta=w(14.0))
-    s.pon(diario("«Genio, genio, genio»", 420, 40, resaltar=True, seed=228), 1620, 760, w(7.82), rot=-2,
-          nombre="genio", sonido=PAPEL, hasta=w(14.0))
-    s.pon(marcador("2 - 0", "MARADONA · 55'", seed=229), 1620, 930, w(11.08), rot=2, nombre="m20_relato",
-          entrada="golpe", dura=0.1, sonido=SELLO, hasta=w(14.0))
-    reps = [(302.0, 0.6, 14.0, 17.5), (310.0, 0.8, 17.5, 21.0), (318.0, 0.5, 21.0, 24.5)]   # las 3 repeticiones
-    for k, (desde, vel, a, b) in enumerate(reps):
-        s.clip(desde, w(a), w(b), ancho=ancho_de(FB_REC, AL), x=X + (-1) ** k * 30, y=540, vel=vel, rot=(-1) ** k * 1.5,
-               nombre=f"repeticion_{k + 1}", src=ING, rec=FB_REC)
-    s.pon(etiqueta("LA REPETICIÓN", 30), 1620, 300, w(14.2), rot=-1.5, nombre="repeticion_tira", hasta=w(24.5))
-    s.pon(foto(M / "eludiendo_shilton.jpg", 820, seed=230), W / 2, 540, w(24.5), rot=-0.8, nombre="foto_eludiendo",
-          sonido=PAPEL)
-    s.pon(C.sello("EL GOL DEL SIGLO", tam=90, rot=-5, seed=231), 1350, 940, w(25.3), nombre="sello_gol_siglo",
-          entrada="golpe", dura=0.08, sonido=SELLO)
-    return s, [(0, 1.0, W / 2, H / 2), (w(24.5), 1.0, W / 2, H / 2), (29.4, 1.06, W / 2, 520)]
+    """(Relato original de Víctor Hugo Morales del gol del siglo, COMPLETO: la jugada, el grito, barrilete cósmico,
+    Argentina 2 Inglaterra 0, gracias Dios por el fútbol.) Relato: .cache/relatos/vh_siglo_completo.mp3
+    (vh_relato.mp4 82.0-153.7 s).
+    24/11 (FilmCraft, 2.ª vuelta): "que no siga el video como antes: más fotos de radio y de gente festejando, sin la
+    continuación del video; subtitulalo, con una visualización de audio o una radio sacando audio". SIN VIDEO: a la
+    izquierda la radio (radio_portatil) con ondas y barras al ritmo del relato; a la derecha fotos que cambian cada
+    ~5 s (Víctor Hugo en la cabina, hinchas, radio, festejo); abajo el relato subtitulado."""
+    s = Escena("p7_4", 72.8)
+    R = lambda t: t + V                                 # segundo del relato -> segundo de la pieza
+    RX, RY = 470, 470
+    s.pon(foto(M / "radio_portatil.jpg", 330, caja=(215, 80, 950, 520), seed=228), RX, RY, R(0.0) - 0.3, rot=-1.5,
+          nombre="radio", sonido=PAPEL, chico=True)
+    s.pon(None, W / 2, H / 2, R(0.0), nombre="radio_ondas", chico=True, entrada="aparece", dura=0.2,
+          fn=radio_sonando(REL / "vh_siglo_completo.mp3", RX, RY + 250, 560))
+    s.pon(etiqueta("VÍCTOR HUGO MORALES · RADIO ARGENTINA", 26, fondo=ROJO), RX, 170, R(0.4), rot=-1,
+          nombre="vh_nombre_siglo", chico=True)
+    # fotos de la derecha, una detrás de otra (cada una se apila sobre la anterior)
+    fotos = [("vh_microfono_bn.jpg", 0.0, 470, -1.5), ("vh_cabina_48.jpg", 8.6, 560, 2),
+             ("hinchas86_tribuna_a.jpg", 13.6, 600, -2), ("vh_cabina_color.jpg", 19.0, 420, 1.5),
+             ("hinchas86_tribuna_b.jpg", 24.0, 440, -1), ("vh_aviso_radio86.jpg", 30.0, 640, 1.5),
+             ("radio_mujer.jpg", 37.5, 430, -2), ("festejo_inglaterra.jpg", 43.0, 560, 1.5),
+             ("congelados/ing1_hinchas_gol2.png", 49.0, 400, -1.5), ("festejo_auto_burruchaga.jpg", 54.5, 460, 2),
+             ("diego_festejo_inglaterra.png", 60.0, 520, -1.5), ("vh_cabina_bn.jpg", 66.0, 430, 1.5)]
+    for k, (f, a, alto, rot) in enumerate(fotos):
+        b = fotos[k + 1][1] if k + 1 < len(fotos) else None
+        s.pon(foto(M / f, alto, seed=240 + k), 1370 + (k % 2) * 30 - 15, 470 + (k % 3) * 14 - 14, R(a), rot=rot,
+              nombre=f"relato_foto{k + 1}", sonido=PAPEL, chico=True, **({"hasta": R(b) + 0.3} if b else {}))
+    # 25/11 (FilmCraft: "en esa foto se ven banderas inglesas"): hinchas86_tribuna_c (hinchas ingleses) -> cuadro de la
+    # hinchada argentina festejando el 2-0 (inglaterra_completo.mp4 3687 s)
+    # 25/11 (FilmCraft): fuera el cartel «2 - 0 ARGENTINA · INGLATERRA» (m20_relato)
+    # subtítulos del relato. 25/11 (FilmCraft: "a veces el texto está desfasado"): tiempos con whisper por palabra
+    # (.cache/whisper_palabras/vh_siglo_completo.json) y, en el grito (8-30 s, whisper no lo entiende), por la altura
+    # de la voz: goles sostenidos 12.5-14.5 y 15.2-16.8, «Diegol» 26.5-27.0, «perdónenme» 28-29.8
+    subs = [("El Negro Enrique va a tocar para Diego. Ahí la tiene Maradona,\nlo marcan dos, pisa la pelota Maradona...", 0.0, 4.1),
+            ("arranca por la derecha el genio del fútbol mundial,\ndeja el tendal y va a tocar para Burruchaga...", 4.1, 7.8),
+            ("¡Siempre Maradona! ¡Genio! ¡Genio! ¡Genio!\nTa-ta-ta-ta-ta-ta...", 7.8, 12.4),
+            ("¡Gooool! ¡Gooool!", 12.4, 16.9),
+            ("¡Quiero llorar! ¡Dios santo, viva el fútbol!", 16.9, 21.6),
+            ("¡Golazo! ¡Diegooool! ¡Maradona!", 21.6, 27.3),
+            ("Es para llorar, perdónenme...", 27.3, 30.0),
+            ("Maradona, en una corrida memorable,\nen la jugada de todos los tiempos...", 30.0, 38.6),
+            ("Barrilete cósmico... ¿de qué planeta viniste", 38.6, 42.4),
+            ("para dejar en el camino a tanto inglés,\npara que el país sea un puño apretado", 42.4, 48.85),
+            ("gritando por Argentina?", 48.85, 51.1),
+            ("Argentina 2, Inglaterra 0.", 51.1, 55.4),
+            ("Diegol, Diegol, Diego Armando Maradona...", 55.4, 60.0),
+            ("Gracias, Dios, por el fútbol, por Maradona,\npor estas lágrimas...", 60.0, 67.6),
+            ("por este Argentina 2, Inglaterra 0.", 67.6, 71.6)]
+    for k, (tx, a, b) in enumerate(subs):
+        s.pon(titulo(tx, 40), W / 2, 935, R(a), nombre=f"subtitulo_{k + 1}", dura=0.15, hasta=R(b), chico=True)
+    return s, [(0, 1.0, W / 2, H / 2), (72.8, 1.03, W / 2, 520)]
 
 
 def c6_5():
-    """Eso que escuchaste es Víctor Hugo Morales: barrilete cósmico, ¿de qué planeta viniste? Y Lineker confesó que
-    fue la única vez que tuvo ganas de aplaudir un gol del rival."""
-    s = Escena("p7_5", 15.8)
-    fin_a = w(7.5)
-    s.pon(foto(M / "victor_hugo.jpg", 560, seed=232), 540, 500, w(0.0), rot=-1.5, nombre="vh_cara", sonido=PAPEL,
-          hasta=fin_a)
-    s.pon(etiqueta("VÍCTOR HUGO MORALES · EN LA RADIO", 28, fondo=ROJO), 540, 860, w(1.33), rot=1, nombre="vh_radio",
-          hasta=fin_a)
-    s.pon(diario("«Barrilete cósmico,\n¿de qué planeta\nviniste?»", 640, 58, resaltar=True, seed=233), 1380, 520,
-          w(3.98), rot=1.5, nombre="barrilete", entrada="golpe", dura=0.12, sonido=SELLO, hasta=fin_a)
-    s.clip(270.0, w(7.56), 15.8, ancho=ancho_de(FULL, 640), x=640, y=540, vel=0.3, nombre="clip_siglo_lento", src=INGF,
-           rec=FULL)
-    s.pon(etiqueta("GARY LINEKER", 36, fondo=ROJO), 1500, 260, w(7.6), rot=-1.5, nombre="lineker", sonido=PAPEL)
-    s.pon(etiqueta("DELANTERO DE INGLATERRA", 26), 1500, 360, w(8.23), rot=1, nombre="lineker_delantero")
+    """Ese épico relato es de Víctor Hugo Morales, un uruguayo que lo gritó para la radio argentina. Y Gary Lineker,
+    el delantero inglés, confesó que fue la única vez en su carrera que tuvo ganas de aplaudir un gol del rival.
+    24/11 (FilmCraft, 2.ª vuelta): frase nueva ("ese épico relato es...", sin repetir barrilete) y sin el gol en
+    cámara lenta (no seguir el video)."""
+    s = Escena("p7_5", 13.8)
+    fin_a = w(6.0)
+    s.pon(foto(M / "victor_hugo.jpg", 560, seed=232), 560, 500, w(0.0), rot=-1.5, nombre="vh_cara", sonido=PAPEL,
+          hasta=fin_a, chico=True)
+    s.pon(etiqueta("VÍCTOR HUGO MORALES", 30, fondo=ROJO), 560, 840, w(1.5), rot=1, nombre="vh_radio",
+          hasta=fin_a, chico=True)
+    s.pon(etiqueta("URUGUAYO", 28), 560, 910, w(3.3), rot=-1.5, nombre="vh_uruguayo", hasta=fin_a, chico=True)
+    s.pon(foto(M / "vh_aviso_radio86.jpg", 640, seed=233), 1360, 520, w(4.4), rot=1.5, nombre="aviso_radio_argentina",
+          sonido=PAPEL, hasta=fin_a, chico=True)
+    s.pon(foto(M / "maradona_shilton.jpg", 600, seed=236), 640, 540, w(6.0), rot=-1, nombre="diego_lineker_ve",
+          sonido=PAPEL, chico=True)
+    s.pon(foto(M / "lineker86.jpg", 420, caja=(0, 0, 634, 720), seed=235), 1500, 320, w(6.1), rot=2,
+          nombre="lineker_foto", sonido=PAPEL, chico=True)
+    s.pon(etiqueta("GARY LINEKER · INGLATERRA", 30, fondo=ROJO), 1500, 570, w(6.3), rot=-1.5, nombre="lineker",
+          chico=True)
     s.pon(diario("«Tuve ganas\nde aplaudir»", 560, 60, resaltar=True, arriba="LINEKER, SOBRE EL GOL DE DIEGO",
-                 seed=234), 1500, 640, w(12.41), rot=-1.5, nombre="ganas_de_aplaudir", sonido=PAPEL)
-    return s, [(0, 1.0, W / 2, H / 2), (w(7.5), 1.0, W / 2, H / 2), (15.8, 1.04, 1000, 540)]
+                 seed=234), 1500, 810, w(11.5), rot=-1.5, nombre="ganas_de_aplaudir", sonido=PAPEL, chico=True)
+    return s, [(0, 1.0, W / 2, H / 2), (w(6.0), 1.0, W / 2, H / 2), (13.8, 1.04, 1000, 540)]
 
 
 def c6_6():
@@ -1522,11 +1765,18 @@ def c6_6():
     cuatro minutos de diferencia. Cuarenta años después, todavía no nos cansamos de verlo."""
     s = Escena("p7_6", 18.0)
     fin_a = w(5.3)
-    s.pon(foto(M / "eludiendo_shilton.jpg", 740, seed=235), 680, 540, w(0.0), rot=-1, nombre="eludiendo_2002",
-          sonido=PAPEL, hasta=fin_a)
-    s.pon(etiqueta("VOTACIÓN DE LA FIFA · 2002", 30), 1520, 300, w(0.12), rot=-1.5, nombre="votacion_fifa", hasta=fin_a)
-    s.pon(C.sello("GOL DEL SIGLO", tam=90, rot=-5, seed=234), 1520, 560, w(3.7), nombre="gol_del_siglo",
-          entrada="golpe", dura=0.08, sonido=SELLO, hasta=fin_a)
+    # 25/11 (FilmCraft): "poné muchos screen capture de la jugada, más que solo esas dos": diez cuadros de la
+    # jugada (inglaterra_fifa.mp4, congelados/siglo_cap_*) que se van apilando, uno cada ~0.5 s
+    caps = [CONG / f"siglo_cap_{t}.jpg" for t in ("267.5", "270.0", "271.5", "273.0", "274.5", "276.0", "277.0",
+                                                   "278.0")] + [M / "eludiendo_shilton.jpg", CONG / "siglo_cap_283.5.jpg"]
+    lugares = [(560, 330), (1360, 350), (580, 760), (1340, 740), (960, 400), (700, 560), (1260, 560), (960, 720),
+               (900, 520), (1180, 480)]
+    for k, (f, (x, y)) in enumerate(zip(caps, lugares)):
+        alto = 600 if k == 8 else 440
+        s.pon(foto(f, alto, seed=300 + k), x, y, w(0.0) + k * 0.5, rot=(-2, 1.5, -1, 2, -1.5, 1, -2.5, 1.5, -1, 2)[k],
+              nombre=f"siglo_captura{k + 1}", sonido=PAPEL if k % 2 == 0 else False, dura=0.12, hasta=fin_a,
+              chico=True)
+    s.pon(etiqueta("VOTACIÓN DE LA FIFA · 2002", 30), 1520, 120, w(0.12), rot=-1.5, nombre="votacion_fifa", hasta=fin_a)
     fin_b = w(12.4)
     s.pon(foto(M / "mano_dios2.jpg", 440, seed=236), 540, 430, w(5.38), rot=-2, nombre="dos_goles_mano", sonido=PAPEL,
           hasta=fin_b)
@@ -1553,17 +1803,19 @@ def c6_7():
 
 
 def c6_8():
-    """Lineker descontó a los 81. Pero ya era tarde: Argentina 2, Inglaterra 1. A semifinales."""
+    """Lineker descontó a los 81. Pero ya era tarde: Argentina 2, Inglaterra 1. A semifinales.
+    24/11 (notas en FilmCraft): "fijate si ponés el gol de Lineker" (inglaterra.mp4 431-434: Barnes, centro, cabezazo)."""
     s = Escena("p7_8", 8.6)
-    s.pon(foto(M / "eg_festejo_yako.jpg", 760, caja=(227, 0, 710, 588), seed=239), 1450, 520, w(0.3), rot=1.4,
-          nombre="festejo_yako", sonido=PAPEL)
-    s.pon(etiqueta("FOTO: DANI YAKO", 20), 1450, 960, w(0.5), rot=-1, nombre="credito_yako")
-    s.pon(etiqueta("CUARTOS DE FINAL · AZTECA", 28), 580, 140, w(0.04), rot=-1.5, nombre="cuartos_azteca")
-    s.pon(etiqueta("LINEKER 81'", 34, fondo=ROJO), 580, 280, w(0.04), rot=1.5, nombre="lineker_81", sonido=PAPEL)
-    s.pon(marcador("2 - 1", "ARGENTINA · INGLATERRA", seed=240), 580, 640, w(3.41), rot=-2, nombre="m21",
-          entrada="golpe", dura=0.1, sonido=SELLO)
-    s.pon(C.sello("A SEMIFINALES", tam=88, rot=-5, seed=241), 580, 900, w(6.18), nombre="a_semis", entrada="golpe",
-          dura=0.08, sonido=SELLO)
+    s.clip(431.0, 0.0, 4.0, ancho=ancho_de(FB_REC, 760), x=700, y=540, vel=0.8, nombre="gol_lineker", src=ING,
+           rec=FB_REC)
+    s.pon(etiqueta("CUARTOS DE FINAL · AZTECA", 28), 1560, 140, 0.04, rot=-1.5, nombre="cuartos_azteca", hasta=4.0)
+    s.pon(foto(M / "eg_festejo_yako.jpg", 760, caja=(227, 0, 710, 588), seed=239), 1450, 520, 4.0, rot=1.4,
+          nombre="festejo_yako", entrada="corte", dura=0.05, sonido=PAPEL)
+    s.pon(etiqueta("FOTO: DANI YAKO", 20), 1450, 960, 4.2, rot=-1, nombre="credito_yako")
+    # 25/11 (FilmCraft: "acá sí, si querés, poné el marcador"): el modo TV lo pegaba al video del gol y se iba con él;
+    # ahora va sobre el papel, junto a la foto del festejo
+    s.pon(marcador("2 - 1", "ARGENTINA · INGLATERRA", seed=240), 640, 540, 4.3, rot=-2, nombre="m21",
+          entrada="golpe", dura=0.1, sonido=SELLO, chico=True)
     return s, [(0, 1.0, W / 2, H / 2), (8.6, 1.04, 1000, 540)]
 
 
@@ -1599,8 +1851,11 @@ def c7_1():
           hasta=fin_a)
     s.pon(marcador("ARG  vs  BÉL", "SEMIFINAL", seed=243), 1560, 400, w(1.13), rot=2, nombre="vs_belgica",
           entrada="golpe", dura=0.1, sonido=SELLO, hasta=w(2.25))
-    s.pon(foto(BAN / "belgium.png", 200, seed=242), 1560, 640, w(2.32), rot=3, nombre="sorpresa", sonido=PAPEL,
-          hasta=fin_a)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "belgas_festejo.jpg", 380, seed=242), 1560, 600, w(2.32), rot=3, nombre="sorpresa", sonido=PAPEL,
+          hasta=w(4.9))
+    s.pon(foto(M / "belgica_urss.jpg", 300, seed=249), 1560, 600, w(4.92), rot=-2, nombre="belgica_urss_foto",
+          sonido=PAPEL, hasta=fin_a)
     s.pon(etiqueta("ELIMINÓ A LA URSS", 28, fondo=ROJO), 1560, 830, w(4.92), rot=1, nombre="elimino_urss", hasta=fin_a)
     s.pon(etiqueta("Y A ESPAÑA", 28, fondo=ROJO), 1560, 920, w(5.9), rot=-1, nombre="elimino_espana", hasta=fin_a)
     vel = 0.8
@@ -1637,8 +1892,11 @@ def c7_3():
     s = Escena("p8_3", 10.4)
     s.pon(etiqueta("ARGENTINA, A LA FINAL", 34, fondo=ROJO), 560, 120, w(0.0), rot=-1.5, nombre="a_la_final",
           sonido=PAPEL)
-    s.pon(C.sello("INVICTA", tam=110, rot=-5, seed=248), 560, 250, w(2.86), nombre="invicta", entrada="golpe",
-          dura=0.08, sonido=SELLO)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "diego_belgica_volea.jpg", 520, seed=250), 1430, 540, w(0.3), rot=1.5, nombre="diego_belgica",
+          sonido=PAPEL, hasta=w(3.0))
+    s.pon(foto(M / "diego_bulgaria.jpg", 560, seed=251), 1430, 540, w(3.0), rot=-1.5, nombre="diego_belgica2",
+          sonido=PAPEL, hasta=w(6.1))
     for k, r in enumerate(["COREA 3-1", "ITALIA 1-1", "BULGARIA 2-0", "URUGUAY 1-0", "INGLATERRA 2-1",
                            "BÉLGICA 2-0"]):
         s.pon(etiqueta(r, 30, fondo=ROJO if k == 1 else TINTA, seed=k), 560, 390 + k * 85, w(3.0) + k * 0.15,
@@ -1742,11 +2000,10 @@ def c8_2():
               ("enrique", 960, 670, 8.41), ("olarticoechea", 960, 910, 9.02), ("burruchaga", 1340, 380, 11.08),
               ("valdano", 1340, 700, 12.25), ("maradona", 1620, 540, 13.0)]
     for k, (n, x, y, t) in enumerate(equipo):
-        al = 230 if n == "maradona" else 170
+        al = 170               # 24/11 (notas en FilmCraft): "ponele normal al Diego, y que diga Maradona"
         s.pon(cara(n, al, seed=260 + k), x, y, w(t), rot=(-1) ** k * 2, nombre=f"titular_{n}", dura=0.35,
               sonido=PAPEL)
-        s.pon(etiqueta(n.upper() if n != "maradona" else "DIEGO", 22 if n != "maradona" else 30,
-                       fondo=ROJO if n == "maradona" else TINTA, seed=k), x, y + al / 2 + 30, w(t) + 0.1,
+        s.pon(etiqueta(n.upper(), 22, fondo=TINTA, seed=k), x, y + al / 2 + 30, w(t) + 0.1,
               rot=(-1) ** k * -1.5, nombre=f"titular_{n}_tira", dura=0.35)
     return s, [(0, 1.0, W / 2, H / 2), (w(12.9), 1.0, W / 2, H / 2), (15.0, 1.04, 1150, 545)]
 
@@ -1800,10 +2057,10 @@ def c8_4():
           hasta=w(3.6))
     s.pon(foto(M / "brown_camiseta.jpg", 780, seed=275), 560, 540, w(3.6), rot=1, nombre="brown_camiseta",
           sonido=PAPEL)
-    s.pon(etiqueta("UN AGUJERO EN LA CAMISETA", 30), 1400, 260, w(3.66), rot=-1.5, nombre="agujero")
-    s.pon(etiqueta("EL DEDO SOSTIENE EL BRAZO", 30, fondo=ROJO), 1400, 380, w(5.77), rot=1, nombre="el_dedo")
-    s.pon(C.sello("SIGUIÓ JUGANDO", tam=88, rot=-5, seed=276), 1400, 580, w(7.72), nombre="siguio_jugando",
-          entrada="golpe", dura=0.08, sonido=SELLO)
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    # 25/11 (FilmCraft: "esa foto creo que no es de Brown"): era Ruggeri -> Brown cabeceando en la final
+    s.pon(foto(M / "brown_cabezazo_final.jpg", 440, seed=276), 1420, 540, w(7.72), rot=2, nombre="final_sigue",
+          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (13.2, 1.05, 700, 520)]
 
 
@@ -1817,7 +2074,7 @@ def c8_5():
            rec=FB_REC, entrada="corte", dura=0.05)
     s.pon(C.sello("55'", tam=76, rot=-6, seed=277), 1620, 200, w(0.63), nombre="minuto55_final", entrada="golpe",
           dura=0.08, sonido=SELLO)
-    s.pon(etiqueta("ENRIQUE PARA VALDANO", 28), 1620, 380, w(1.66), rot=1, nombre="enrique_valdano")
+    # 25/11 (FilmCraft: "esa foto de Valdano medio no tiene nada"): fuera valdano_final
     s.pon(marcador("2 - 0", "VALDANO · 55'", seed=278), 1620, 620, w(5.3), rot=2, nombre="m20_final", entrada="golpe",
           dura=0.1, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (8.6, 1.04, 900, 540)]
@@ -1832,9 +2089,13 @@ def c8_6():
           sonido=PAPEL, hasta=w(2.7))
     s.pon(etiqueta("DOS CÓRNERS, DOS GOLES", 30, fondo=ROJO), W / 2, 1035, w(2.7), rot=-1, nombre="dos_corners",
           sonido=PAPEL, hasta=w(10.9))
-    goles_juntos(s, [dict(desde=374.5 - (w(5.98) - w(2.7)), t=w(2.7), src=FIN, rec=FB_REC, vel=1.0,
-                          nombre="clip_gol_rummenigge", texto="ARG 2-1 ALE", sub="RUMMENIGGE 74'", t_marca=w(5.98)),
-                     dict(desde=451.0 - (w(8.38) - w(7.6)), t=w(7.6), src=FIN, rec=FB_REC, vel=1.0,
+    # 24/11 (notas en FilmCraft): "no está el gol de Rummenigge": el córner arranca en 383.3 y la pelota entra en 385.4
+    # 25/11 (FilmCraft: "el gol de Völler no se ve"): arrancaba en 450.2, con la pelota ya adentro, y en mosaico chico.
+    # Ahora un gol detrás de otro a pantalla completa; Völler desde el centro al área (448.2), la pelota entra ~450.3 = «Völler»
+    goles_juntos(s, [dict(desde=382.1, t=w(2.7), src=FIN, rec=FB_REC, vel=1.0,
+                          nombre="clip_gol_rummenigge", texto="ARG 2-1 ALE", sub="RUMMENIGGE 74'", t_marca=w(5.98))],
+                 hasta=w(7.6) + 0.05)
+    goles_juntos(s, [dict(desde=450.3 - (w(9.72) - w(7.6)), t=w(7.6), src=FIN, rec=FB_REC, vel=1.0,
                           nombre="clip_gol_voller", texto="ARG 2-2 ALE", sub="VÖLLER 80'", t_marca=w(9.72))],
                  hasta=w(10.9))
     s.clip(376.5, w(10.9), 14.4, ancho=ancho_de(FB_REC, AL), x=X, y=540, vel=0.4, nombre="clip_silencio", src=FIN,
@@ -1847,17 +2108,15 @@ def c8_7():
     """Minuto 84: Maradona, rodeado de alemanes, levanta la cabeza y mete el pase; Burruchaga corre con Briegel atrás
     y la cruza ante Schumacher. Tres a dos."""
     s = Escena("p9_7", 14.3)
-    jugada(s, "burru", [("v", 0, 0, 2.8),
-                        ("f", 1, 2.8, 3.6, [(751, 497, 330, 418, "MARADONA", "RODEADO DE ALEMANES")]),
-                        ("v", 2, 6.4, 2.4),
-                        ("f", 3, 8.8, 2.6, [(960, 306, 144, 252, "BURRUCHAGA", "SOLO HACIA EL ARCO"),
-                                            (978, 540, 156, 240, "BRIEGEL", "LO PERSIGUE")]),
-                        ("v", 4, 11.4, 1.2),
-                        ("f", 5, 12.6, 1.0, [(770, 477, 368, 172, "SCHUMACHER", None)]),
-                        ("v", 6, 13.6, 1.2)], V - 1.0)
+    # 25/11 (FilmCraft: "ese no es el pase de Diego, es un tiro libre de Argentina del otro lado"): los iv_burru_* eran
+    # del tiro libre de 83' del resumen (que corta antes del pase). Ahora la jugada real, de corrido, del partido
+    # completo: Diego rodeado en el círculo central (5358), el pase (~5361), Burruchaga con Briegel atrás, la cruza
+    # ante Schumacher y la pelota entra en 5369.5 = t 12.4 (justo antes del «Tres a dos»).
+    rec = (262, 200, 1658, 1080)                       # FC_REC sin el marcador «ARG 2-2 FRG», el reloj ni el logo
+    # 25/11: Content ID de FIFA bloqueó el video por este tramo (12:45-12:58) → cuadros congelados apilados
+    quietos(s, FINC, rec, 5369.5 - 12.4, 0.0, 14.3, alto=700, X=760, Y=540, pre="burru_gol", cada=1.0)
     s.pon(C.sello("84'", tam=76, rot=-6, seed=281), 1620, 200, w(0.6), nombre="minuto84", entrada="golpe", dura=0.08,
           sonido=SELLO)
-    s.pon(etiqueta("EL PASE", 34, fondo=ROJO), 1620, 420, w(5.68), rot=1.5, nombre="el_pase")
     s.pon(marcador("3 - 2", "BURRUCHAGA · 84'", seed=282), 1620, 880, w(12.42), rot=2, nombre="m32",
           entrada="golpe", dura=0.1, sonido=SELLO)
     return s, [(0, 1.0, W / 2, H / 2), (14.3, 1.04, 900, 540)]
@@ -1869,19 +2128,24 @@ def c8_8():
     s = Escena("p9_8", 20.8)
     fin_a = w(13.4)
     s.pon(etiqueta("ARGENTINA-ALEMANIA · 84'", 28), W / 2, 60, w(0.04), rot=-1, nombre="partido_84", hasta=fin_a)
-    s.pon(foto(COL / "fin_465.5.png", 380, caja=(109, 150, 1810, 960), seed=283), 540, 320, w(0.04), rot=0.9,
-          nombre="pase_1", sonido=PAPEL, hasta=fin_a)
-    s.pon(etiqueta("3 ALEMANES ENCIMA", 28, fondo=ROJO), 540, 550, w(1.75), rot=-1, nombre="tres_alemanes", hasta=fin_a)
-    s.pon(foto(COL / "fin_467.png", 380, caja=(150, 150, 1770, 960), seed=284), 1400, 320, w(4.24), rot=-0.6,
-          nombre="pase_2", sonido=PAPEL, hasta=fin_a)
-    s.pon(etiqueta("LEVANTA LA CABEZA · UNA VEZ", 26), 1400, 550, w(4.4), rot=1, nombre="levanta_cabeza", hasta=fin_a)
-    s.pon(foto(COL / "fin_469.png", 380, caja=(109, 150, 1810, 960), seed=285), 540, 760, w(6.53), rot=1.4,
-          nombre="pase_3", sonido=PAPEL, hasta=fin_a)
-    s.pon(etiqueta("40 METROS · UN TOQUE", 28), 540, 990, w(8.4), rot=-1, nombre="cuarenta_metros", hasta=fin_a)
-    s.pon(etiqueta("BRIEGEL NO LLEGA", 30, fondo=ROJO), 1400, 760, w(10.87), rot=1.5, nombre="briegel_no_llega",
-          sonido=PAPEL, hasta=fin_a)
+    # 25/11 (FilmCraft: "esas no son las capturas del Diego"): cuadros reales del pase, del partido completo
+    # (final_completo.mp4 5362.5-5365, recorte sin marcador ni bordes de FIFA TV)
+    PR = (262, 200, 1658, 1080)
+    # de a uno, grandes (modo TV), cada cuadro reemplaza al anterior al ritmo del narrador
+    cortes = [w(0.04), w(4.24), w(6.53), w(10.6), fin_a]
+    for k, t in enumerate(["5362.5", "5363.0", "5364.0", "5365.0"]):
+        s.pon(foto(M / f"congelados/final_pase_{t}.png", 1500, caja=PR, seed=283 + k), W / 2, 540, cortes[k],
+              nombre=f"pase_{k + 1}", sonido=PAPEL if k == 0 else False, entrada="aparece" if k == 0 else "corte",
+              dura=0.05 if k else 0.35, hasta=cortes[k + 1] + (0.05 if k < 3 else 0))
+    s.pon(etiqueta("3 ALEMANES ENCIMA", 34, fondo=ROJO), W / 2, 960, w(1.75), rot=-1, nombre="tres_alemanes",
+          hasta=w(6.53))
+    s.pon(etiqueta("40 METROS · UN TOQUE", 34), W / 2, 960, w(8.4), rot=-1, nombre="cuarenta_metros", hasta=w(10.87))
+    s.pon(etiqueta("BRIEGEL NO LLEGA", 36, fondo=ROJO), W / 2, 960, w(10.87), rot=1.5, nombre="briegel_no_llega",
+          hasta=fin_a)
     s.pon(foto(M / "diego_final_salto.jpg", 520, seed=286), 560, 520, w(13.48), rot=-2, nombre="diego_simple", sonido=PAPEL)
-    s.pon(etiqueta("MINUTO 84 · FINAL DEL MUNDO", 28, fondo=ROJO), 560, 880, w(15.4), rot=1, nombre="minuto84_final")
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "burruchaga_grito.jpg", 520, seed=287), 1400, 540, w(15.4), rot=2, nombre="burruchaga_grito",
+          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(13.4), 1.0, W / 2, H / 2), (20.8, 1.06, 1000, 520)]
 
 
@@ -1894,6 +2158,9 @@ def c8_9():
     s.pon(etiqueta("ROMUALDO ARPPI FILHO", 30, fondo=ROJO), 1640, 260, w(2.69), rot=-1.5, nombre="arppi",
           sonido=PAPEL, hasta=w(5.8))
     s.pon(etiqueta("ÁRBITRO · BRASIL", 26), 1640, 360, w(3.0), rot=1, nombre="arppi_brasil", hasta=w(5.8))
+    # 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "arppi_final.jpg", 300, seed=288), 1640, 600, w(2.8), rot=2, nombre="arppi_foto",
+          sonido=PAPEL, hasta=w(5.8))
     s.clip(474.0, w(5.8), 9.2, ancho=ancho_de(FB_REC, AL), x=X, y=540, vel=0.4, nombre="clip_campeon", src=FIN,
            rec=FB_REC, entrada="corte", dura=0.05)
     s.pon(marcador("3 - 2", "ARGENTINA CAMPEÓN DEL MUNDO", seed=287), 1560, 820, w(6.24), rot=-2, nombre="m32_campeon",
@@ -1923,7 +2190,8 @@ CAPITULO8 = [c8_1, c8_2, c8_3, c8_4, c8_5, c8_6, c8_7, c8_8, c8_9, c8_10]
 
 # ───── capítulo 9: El Mundial de Diego ─────
 VOCES_C9 = ["6177bb720a847bc4", "b6a958480ad7b15f", REL / "tota.mp3", "51582bffd680213c", "e41810e5ade190ed",
-            "74d4ee42f26b5de5", "1e9dcb4db6166cc8", "91066907c2d744ed", "cd5b01b921e7c5b2"]
+            "74d4ee42f26b5de5", "1e9dcb4db6166cc8", "15eecc03eb1d923a", "cd5b01b921e7c5b2"]
+# 24/11: p10_8 termina "el de la mano de Dios y el del gol del siglo" (sin "los cuatro minutos")
 
 
 def c9_1():
@@ -1953,42 +2221,117 @@ TOTA_FOTOS = [(M / "maradona_copa2.jpg", (60, 0, 660, 760), 540, 430), (M / "tot
 
 def c9_2():
     """Unos minutos después, Diego salió al aire en una radio argentina. Del otro lado, en Buenos Aires, su mamá:
-    doña Tota."""
+    doña Tota. (20/11: ya sobre el mapa de la llamada, que sigue igual en p10_3.)"""
     s = Escena("p10_2", 11.2)
-    (f1, r1, x1, y1), (f2, r2, x2, y2) = TOTA_FOTOS
-    s.pon(foto(f1, 660, caja=r1, seed=292), x1, y1, w(0.0), rot=-1.5, nombre="diego_radio", sonido=PAPEL)
-    s.pon(etiqueta("ESTADIO AZTECA · MÉXICO", 26), x1, 820, w(0.3), rot=1, nombre="azteca_radio")
-    s.pon(etiqueta("RADIO ARGENTINA · EN VIVO", 26, fondo=ROJO), x1, 910, w(4.01), rot=-1, nombre="en_vivo")
-    im, cx, cy = trayecto([(800, 260), (1120, 260)])
-    s.pon(im, cx, cy, w(5.86), nombre="linea_telefono", entrada="trazo", dura=0.8)
-    s.pon(foto(f2, 660, caja=r2, seed=293), x2, y2, w(5.9), rot=1.5, nombre="tota_foto", sonido=PAPEL)
-    s.pon(etiqueta("BUENOS AIRES", 26), x2, 820, w(7.37), rot=-1, nombre="buenos_aires")
-    s.pon(etiqueta("DOÑA TOTA", 34, fondo=ROJO), x2, 910, w(9.32), rot=1.5, nombre="dona_tota")
-    return s, [(0, 1.3, 640, 480), (w(5.8), 1.0, W / 2, H / 2), (11.2, 1.15, 1200, 480)]
+    mapa_llamada(s, t_mapa=w(0.0), t_diego=w(0.3), t_linea=w(5.86), t_tota=w(5.9), t_tira_tota=w(9.32), corte=False)
+    xm, ym = _merc(-99.15, 19.3)
+    s.pon(etiqueta("RADIO ARGENTINA · EN VIVO", 26), xm + 330, ym + 240, w(4.01), rot=-1, nombre="en_vivo",
+          chico=True, hasta=11.2)
+    return s, [(0, 1.35, 700, 330), (w(4.5), 1.35, 700, 330), (w(6.6), 1.0, W / 2, H / 2), (11.2, 1.0, W / 2, H / 2)]
+
+
+# 20/11 (nota del usuario sobre p10_3): "hagamos un mapa donde Diego está en México y la madre en Argentina,
+# una fotito con él, la madre, un simbolito de teléfono". Mapa de América dibujado a tinta sobre el papel
+# (Natural Earth 50m, Mercator), México y Argentina pintados, línea punteada entre el Azteca y Buenos Aires.
+MAPA_LON, MAPA_LAT = (-120.0, -32.0), (34.0, -56.5)
+MAPA_X0, MAPA_Y0, MAPA_ESC = 250, 30, 580          # px de la esquina sup. izq. y px por radián
+
+
+def _merc(lon, lat):
+    import math
+    y = lambda la: math.log(math.tan(math.pi / 4 + math.radians(la) / 2))
+    return (MAPA_X0 + math.radians(lon - MAPA_LON[0]) * MAPA_ESC, MAPA_Y0 + (y(MAPA_LAT[0]) - y(lat)) * MAPA_ESC)
+
+
+def mapa_america(pintar={"Mexico": (96, 150, 92), "Argentina": (122, 178, 222)}):
+    """Mapa de América (Centro y Sur) a tinta: tierra crema un poco más oscura, fronteras finas, países pintados."""
+    import json
+    geo = json.loads((RAIZ / ".cache/geo/ne_50m_countries.geojson").read_text())
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    lo0, lo1 = MAPA_LON
+    la1, la0 = MAPA_LAT
+    capas = []
+    for f in geo["features"]:
+        g = f["geometry"]
+        polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
+        for pol in polys:
+            a = np.array(pol[0])
+            if a[:, 0].max() < lo0 or a[:, 0].min() > lo1 or a[:, 1].max() < la0 - 3 or a[:, 1].min() > la1 + 8:
+                continue
+            capas.append((f["properties"].get("ADMIN"), [_merc(x, max(-80, min(80, y))) for x, y in a]))
+    for nom, pts in capas:
+        d.polygon(pts, fill=pintar.get(nom, (226, 214, 188)) + (255,))
+    for nom, pts in capas:
+        d.line(pts + pts[:1], fill=TINTA + (150,), width=2, joint="curve")
+    for nom, pts in capas:
+        if nom in pintar:
+            d.line(pts + pts[:1], fill=TINTA + (235,), width=4, joint="curve")
+    # grano de papel impreso
+    a = np.asarray(im).astype("int16")
+    n = np.random.default_rng(7).normal(0, 6, a.shape[:2])
+    a[..., :3] = np.clip(a[..., :3] + n[..., None], 0, 255)
+    return Image.fromarray(a.astype("uint8"))
+
+
+def telefono(tam=150):
+    """Simbolito de teléfono: tubo antiguo crema en un círculo rojo, recortado a tijera."""
+    im = Image.new("RGBA", (tam, tam), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((4, 4, tam - 4, tam - 4), fill=ROJO + (255,))
+    try:
+        f = ImageFont.truetype("/System/Library/Fonts/Apple Symbols.ttf", int(tam * 0.62))
+        d.text((tam / 2, tam / 2 + 4), "\u260E", font=f, fill=CREMA + (255,), anchor="mm")
+    except OSError:
+        f = plex(int(tam * 0.5), 700)
+        d.text((tam / 2, tam / 2), "TEL", font=f, fill=CREMA + (255,), anchor="mm")
+    return C.figurita(im, seed=5)
+
+
+def mapa_llamada(s, t_mapa, t_diego, t_linea, t_tota, t_tira_tota, corte):
+    """Mapa de la llamada (p10_2 lo va armando; p10_3 lo retoma entero por corte). Devuelve el punto del teléfono."""
+    (f1, r1, _, _), (f2, r2, _, _) = TOTA_FOTOS
+    k = dict(entrada="corte", dura=0.05) if corte else {}
+    son = (lambda x: False) if corte else (lambda x: x)
+    s.pon(mapa_america(), W / 2, H / 2, t_mapa, nombre="mapa_america", sonido=son(PAPEL), chico=True, **k)
+    xm, ym = _merc(-99.15, 19.3)              # Estadio Azteca
+    xb, yb = _merc(-58.4, -34.6)              # Buenos Aires
+    for x, y, nom, t in ((xm, ym, "punto_azteca", t_diego), (xb, yb, "punto_baires", t_tota)):
+        p = Image.new("RGBA", (30, 30), (0, 0, 0, 0))
+        ImageDraw.Draw(p).ellipse((3, 3, 27, 27), fill=ROJO + (255,), outline=TINTA + (255,), width=3)
+        s.pon(p, x, y, t, nombre=nom, chico=True, **(k or dict(entrada="golpe", dura=0.1)))
+    s.pon(foto(f1, 330, caja=r1, seed=292), xm + 330, ym - 20, t_diego, rot=-3, nombre="diego_mexico",
+          sonido=son(PAPEL), chico=True, **k)
+    s.pon(etiqueta("DIEGO · MÉXICO", 28, fondo=ROJO), xm + 330, ym + 175, t_diego + 0.2, rot=1.5,
+          nombre="tira_diego", chico=True, **k)
+    s.pon(foto(f2, 330, caja=r2, seed=293), xb + 300, yb - 40, t_tota, rot=2.5, nombre="tota_argentina",
+          sonido=son(PAPEL), chico=True, **k)
+    s.pon(etiqueta("DOÑA TOTA · BUENOS AIRES", 28, fondo=ROJO), xb + 300, yb + 150, t_tira_tota, rot=-1.5,
+          nombre="tira_tota", sonido=son(PAPEL), chico=True, **k)
+    # la llamada: línea punteada curva (por el Pacífico) del Azteca a Buenos Aires
+    us = np.linspace(0, 1, 40)
+    cx_, cy_ = (xm + xb) / 2 - 170, (ym + yb) / 2
+    pts = [((1 - u) ** 2 * xm + 2 * u * (1 - u) * cx_ + u * u * xb, (1 - u) ** 2 * ym + 2 * u * (1 - u) * cy_ + u * u * yb)
+           for u in us]
+    im, lx, ly = trayecto(pts)
+    s.pon(im, lx, ly, t_linea, nombre="linea_llamada", chico=True, **(k or dict(entrada="trazo", dura=1.0)))
+    return pts[len(pts) // 2]
 
 
 def c9_3():
-    """(La llamada real entre Diego y doña Tota, 21 s, con subtítulos.)"""
+    """(La llamada real entre Diego y doña Tota, 21 s, con subtítulos.) Sigue el mapa de p10_2; al arrancar la
+    conversación cae el teléfono."""
     s = Escena("p10_3", 21.4)
-    (f1, r1, x1, y1), (f2, r2, x2, y2) = TOTA_FOTOS
-    s.pon(foto(f1, 660, caja=r1, seed=292), x1, y1, 0.0, rot=-1.5, nombre="diego_llamada", entrada="corte", dura=0.05)
-    s.pon(foto(f2, 660, caja=r2, seed=293), x2, y2, 0.0, rot=1.5, nombre="tota_llamada", entrada="corte", dura=0.05)
-    im, cx, cy = trayecto([(800, 260), (1120, 260)])
-    s.pon(im, cx, cy, 0.0, nombre="linea_llamada", entrada="corte", dura=0.05)
-    lineas = [("—Hola, mamita. ¿Cómo estás, mamá?", 0, 0.1, 3.3), ("—Mi vida.", 1, 3.4, 6.0),
+    xt, yt = mapa_llamada(s, 0.0, 0.0, 0.0, 0.0, 0.0, corte=True)
+    s.pon(telefono(150), xt - 20, yt, 0.1, nombre="telefono", entrada="golpe", dura=0.1, sonido=SELLO, chico=True)
+    lineas = [("—Hola, mamita.\n¿Cómo estás, mamá?", 0, 0.1, 3.3), ("—Mi vida.", 1, 3.4, 6.0),
               ("—Te quiero mucho, mamá.", 0, 6.1, 7.9),
-              ("—También, mi amor. Andá, descansá, mi hijo,\nque me hiciste la madre más feliz del mundo hoy.", 1, 8.0,
-               16.0), ("—Yo juego para vos, mamá.", 0, 16.1, 18.2), ("—Sí, mi amor.", 1, 18.3, 20.8)]
+              ("—También, mi amor.\nAndá, descansá, mi hijo,\nque me hiciste la madre\nmás feliz del mundo hoy.", 1,
+               8.0, 16.0), ("—Yo juego para vos, mamá.", 0, 16.1, 18.2), ("—Sí, mi amor.", 1, 18.3, 20.8)]
     for k, (tx, quien, a, b) in enumerate(lineas):
-        x = x1 if quien == 0 else x2
-        if "\n" in tx:
-            x = W / 2
-        s.pon(titulo(tx, 44), x, 900, w(a), nombre=f"subtitulo_{k + 1}", dura=0.25, hasta=w(b))
-    cam = [(0, 1.0, W / 2, H / 2)]
-    for tx, quien, a, b in lineas:
-        cx = 800 if quien == 0 else 1120
-        cam += [(w(a), 1.08, cx, 520), (w(b) - 0.2, 1.08, cx, 520)]
-    cam.append((21.4, 1.0, W / 2, H / 2))
+        s.pon(titulo(tx, 44), 1590, 300 if quien == 0 else 540, w(a), nombre=f"subtitulo_{k + 1}", dura=0.25,
+              hasta=w(b), chico=True)
+    cam = [(0, 1.0, W / 2, H / 2), (2.0, 1.0, W / 2, H / 2), (21.4, 1.04, W / 2, H / 2)]
     return s, cam
 
 
@@ -2004,17 +2347,19 @@ def c9_4():
     s.pon(foto(M / "eg_ezeiza.jpg", 760, seed=295), 520, 540, w(2.04), rot=-1.5, nombre="ezeiza_foto", sonido=PAPEL,
           hasta=fin_b)
     s.pon(etiqueta("EZEIZA", 40, fondo=ROJO), 520, 960, w(2.74), rot=1, nombre="ezeiza", hasta=fin_b)
-    s.pon(etiqueta("EN LAS RUTAS", 40), 1350, 380, w(3.84), rot=-2, nombre="las_rutas", entrada="golpe", dura=0.08,
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "micro_campeones.jpg", 380, seed=294), 1400, 330, w(3.84), rot=-2, nombre="las_rutas",
           sonido=PAPEL, hasta=fin_b)
-    s.pon(etiqueta("EN LAS CALLES", 40), 1350, 560, w(5.14), rot=2, nombre="las_calles", entrada="golpe", dura=0.08,
+    s.pon(foto(M / "auto_campeones.jpg", 340, seed=295), 1420, 760, w(5.14), rot=2, nombre="las_calles",
           sonido=PAPEL, hasta=fin_b)
     s.pon(foto(M / "balcon.jpg", 680, seed=296), 720, 500, w(6.26), rot=-1, nombre="balcon_foto", sonido=PAPEL)
     s.pon(etiqueta("BALCÓN DE LA CASA ROSADA", 28), 720, 890, w(7.23), rot=1, nombre="casa_rosada")
     s.pon(etiqueta("PLAZA DE MAYO", 40, fondo=ROJO), 1600, 330, w(10.44), rot=-1.5, nombre="plaza_de_mayo",
           sonido=PAPEL)
-    s.pon(C.sello("REPLETA", tam=100, rot=-6, seed=297), 1600, 520, w(11.4), nombre="repleta", entrada="golpe",
-          dura=0.08, sonido=SELLO)
-    s.pon(foto(M / "festejo_baires86.jpg", 360, seed=296), 1580, 820, w(12.76), rot=2, nombre="pais_entero",
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "plaza_mayo86.jpg", 360, seed=297), 1540, 600, w(11.4), rot=-1.5, nombre="repleta",
+          sonido=PAPEL)
+    s.pon(foto(M / "obelisco86.jpg", 420, seed=296), 1400, 600, w(12.76), rot=2, nombre="pais_entero",
           sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(6.2), 1.0, W / 2, H / 2), (16.8, 1.05, 900, 520)]
 
@@ -2025,9 +2370,11 @@ def c9_5():
     s.pon(foto(M / "eg_bilardo_festejo.jpg", 640, seed=298), 600, 520, w(0.0), rot=-1.5, nombre="bilardo_campeon",
           sonido=PAPEL)
     s.pon(etiqueta("CARLOS BILARDO", 34, fondo=ROJO), 600, 900, w(0.1), rot=1, nombre="bilardo_nombre_final")
-    s.pon(etiqueta("EL QUE TODOS QUERÍAN ECHAR", 28), 1450, 200, w(0.92), rot=-1.5, nombre="querian_echar")
-    s.pon(etiqueta("CON EL EQUIPO FEO", 34, fondo=ROJO), 1450, 680, w(4.4), rot=1, nombre="equipo_feo")
-    s.pon(etiqueta("EL QUE NO LE GANABA A NADIE", 30), 1450, 800, w(5.26), rot=-1, nombre="no_le_ganaba")
+# 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "alfonsin.jpg", 380, caja=(4, 0, 800, 1072), seed=299), 1450, 320, w(0.92), rot=2,
+          nombre="querian_echar", sonido=PAPEL)
+    s.pon(foto(M / "peru85_enmudecidos.jpg", 330, seed=300), 1450, 780, w(4.4), rot=-2, nombre="equipo_feo",
+          sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (8.4, 1.05, 900, 520)]
 
 
@@ -2047,7 +2394,9 @@ def c9_6():
     s.pon(etiqueta("STEVE HODGE", 34, fondo=ROJO), 460, 920, w(6.01), rot=1, nombre="hodge_nombre", hasta=fin_b)
     s.pon(foto(M / "nfm_manchester.jpg", 520, caja=(0, 22, 3800, 2378), seed=300), 1300, 560, w(8.8), rot=1,
           nombre="museo_manchester", sonido=PAPEL, hasta=fin_b)
-    s.pon(etiqueta("NATIONAL FOOTBALL MUSEUM · MANCHESTER", 22), 1300, 860, w(9.0), rot=-1, nombre="museo_tira",
+    # 25/11 (FilmCraft: "¿por qué esa foto del museo? ¿estaba ahí la camiseta?"): sí, Hodge la prestó al museo
+    # (2002-2022, hasta la subasta); la tira ahora lo dice
+    s.pon(etiqueta("EXHIBIDA EN EL NATIONAL FOOTBALL MUSEUM · 2002-2022", 22), 1300, 860, w(9.0), rot=-1, nombre="museo_tira",
           hasta=fin_b)
     s.pon(titulo("36 años", 96), 1300, 170, w(9.52), nombre="treinta_y_seis", hasta=fin_b)
     s.pon(foto(M / "sothebys.jpg", 800, caja=(23, 0, 1920, 2592), seed=301), 460, 520, w(11.38), rot=-0.6,
@@ -2077,6 +2426,9 @@ def c9_7():
     s.pon(foto(M / "diego_passarella_sombreros.jpg", 860, caja=(1060, 240, 1760, 1500), seed=303), 1400, 520, w(0.0),
           rot=1.2, nombre="passarella_sombrero", sonido=PAPEL, hasta=fin_a)
     s.pon(etiqueta("UN DATO MÁS", 28), 560, 120, w(0.06), rot=-1.5, nombre="un_dato_mas", hasta=fin_a)
+    # 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "passarella_copa78.jpg", 860, seed=304), 1400, 520, w(2.29), rot=-1, nombre="passarella_78_dato",
+          sonido=PAPEL, hasta=w(5.34))
     s.pon(etiqueta("DANIEL PASSARELLA", 40, fondo=ROJO), 560, 230, w(0.84), rot=1, nombre="passarella_nombre",
           sonido=PAPEL, hasta=fin_a)
     s.pon(etiqueta("1978 · CAMPEÓN, CAPITÁN", 32), 560, 370, w(2.29), rot=-1, nombre="p_1978", hasta=fin_a)
@@ -2101,22 +2453,20 @@ def c9_8():
     fin_a = w(5.5)
     s.pon(foto(M / "eg_tapa_3482.jpg", 860, caja=(685, 980, 1336, 1914), seed=304), 1460, 540, w(0.3), rot=0.9,
           nombre="tapa_campeones", sonido=PAPEL, hasta=fin_a)
-    s.pon(etiqueta("EL GRÁFICO · 1/7/1986", 22), 1460, 1010, w(0.5), rot=-1, nombre="credito_tapa_3482", hasta=fin_a)
+    s.pon(etiqueta("EL GRÁFICO · 1/7/1986", 22), 1460, 1010, w(0.5), rot=-1, nombre="credito_tapa_3482", hasta=w(3.94))
+    # 20/11 (pasada dinámica: fotos reales en vez de texto que repite al narrador)
+    s.pon(foto(M / "messi_qatar.jpg", 640, seed=309), 1440, 540, w(3.94), rot=1.5, nombre="messi_qatar",
+          sonido=PAPEL, hasta=fin_a)
     for k, (tx, t) in enumerate([("1978 · ARGENTINA", 0.6), ("1986 · MÉXICO", 2.04), ("2022 · QATAR · MESSI", 3.94)]):
         s.pon(etiqueta(tx, 34, fondo=ROJO if k == 1 else TINTA, seed=k), 560, 520 + k * 110, w(t), rot=(-1) ** k * 1.5,
               nombre=f"campeon_{k + 1}", sonido=PAPEL, hasta=fin_a)
     fin_b = w(9.9)
     s.clip(283.0, fin_a, fin_b, ancho=ancho_de(FULL, 760), x=W / 2, y=560, vel=0.35, nombre="clip_mundial_diego",
            src=INGF, rec=FULL)
-    for k, (f, tx, t) in enumerate([(M / "mano_dios2.jpg", "LA MANO", 9.98), (M / "eludiendo_shilton.jpg", "EL GOL",
-                                                                              10.79)]):
-        x = 420 + k * 560
-        s.pon(foto(f, 400, seed=305 + k), x, 480, w(t), rot=(-1) ** k * 2, nombre=f"ultimo_{k + 1}", sonido=PAPEL)
-        s.pon(etiqueta(tx, 36, fondo=ROJO, seed=k), x, 740, w(t) + 0.1, rot=(-1) ** k * -1.5,
-              nombre=f"ultimo_{k + 1}_tira")
-    s.pon(titulo("51' · 55'", 110), 1540, 470, w(12.2), nombre="cuatro_minutos_fin", entrada="golpe", dura=0.1,
-          sonido=SELLO)
-    s.pon(etiqueta("LOS 4 MINUTOS", 36), 1540, 740, w(12.44), rot=1.5, nombre="los_cuatro_minutos")
+    # 24/11 (notas en FilmCraft): la mano de Dios y el gol del siglo, sin "los cuatro minutos"
+    for k, (f, t) in enumerate([(M / "mano_dios2.jpg", 10.35), (M / "eludiendo_shilton.jpg", 11.5)]):
+        s.pon(foto(f, 500, seed=305 + k), 500 + k * 920, 540, t, rot=(-1) ** k * 2, nombre=f"ultimo_{k + 1}",
+              sonido=PAPEL)
     return s, [(0, 1.0, W / 2, H / 2), (w(9.9), 1.0, W / 2, H / 2), (14.7, 1.05, W / 2, 520)]
 
 

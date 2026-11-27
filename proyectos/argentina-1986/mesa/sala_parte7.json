@@ -18,6 +18,27 @@
         "columna": "general",
         "tipo": "nota",
         "fecha": "2026-11-18 18:39:19"
+      },
+      {
+        "id": "4b9e2ce525",
+        "de": "humano",
+        "texto": "aca se repite el vodeio dos veces",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 18:31:21",
+        "t": 9.05,
+        "elemento": "siglo_tramo0, minuto55, enrique_pase",
+        "palabras": "Minuto 55. Héctor Enrique se la da a Maradona",
+        "enviada": "2026-11-20 18:33:06",
+        "respondido": true
+      },
+      {
+        "id": "06cdc264db",
+        "de": "claude",
+        "texto": "Fixed: the source showed Diego's spin past Beardsley and Reid twice (wide shot, then the close-up angle). Now it's the wide shot up to the spin and it cuts to the close-up only once he's past Reid, running toward Butcher (slightly slowed to fill the gap). Chapter 6 and the full video are re-rendered.",
+        "columna": "general",
+        "tipo": "nota",
+        "fecha": "2026-11-20 18:35:55"
       }
     ],
     "p7_3": [
