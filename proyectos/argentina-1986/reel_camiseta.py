@@ -24,16 +24,16 @@ LINEAS = [
      "ochenta y seis. Y la compraron... en un negocio de ropa.", 0.3),
     # 28/11 (usuario: "no se entiende... aclará"): de dónde sale la azul (Uruguay también fue de blanco) y por qué
     # hacía falta otra
-    ("Contra Uruguay, que jugó de blanco, Argentina había usado su camiseta suplente: una azul, de algodón grueso. "
+    ("Contra Uruguay, que jugó de blanco, Argentina había usado la suplente: una azul, de algodón grueso. "
      "Con el calor de México... pesaba una tonelada.", 0.2),
     ("Y en cuartos venía Inglaterra, que también juega de blanco. Otra vez de azul... y no había tiempo de hacer "
      "camisetas nuevas.", 0.2),
     ("Entonces Bilardo manda a Rubén Moschella a recorrer los negocios de la Ciudad de México.", 0.2),
     ("Vuelve con dos modelos. Diego elige uno: «con esta le ganamos a Inglaterra».", 0.2),
-    ("Les cosen el escudo. Y les planchan números plateados... de fútbol americano.", 0.2),
-    ("Con esa camiseta, Diego hizo la mano de Dios. Y cuatro minutos después... el gol del siglo.", 0.25),
-    ("Al final, se la cambió a un inglés: Steve Hodge. Que la guardó treinta y seis años.", 0.2),
-    ("En dos mil veintidós, la subastó.", 0.95),          # silencio antes de la cifra
+    ("Les cosen el escudo y les planchan números de fútbol americano.", 0.2),
+    ("Con esa camiseta, Diego hizo la mano de Dios... y el gol del siglo.", 0.25),
+    ("Al final se la cambió a Steve Hodge, un inglés que la guardó treinta y seis años.", 0.2),
+    ("En dos mil veintidós, la subastó.", 0.8),          # silencio antes de la cifra
     ("Nueve millones trescientos mil dólares.", 0.45),
     ("Por eso...", 0.0),
 ]
@@ -185,7 +185,7 @@ def render():
     pon(D.sin_blanco(COL / "tienda.png", 640, seed=11), 540, 640, f_neg, 0, sonido=PAPEL, nombre="tienda")
     pon(tira("UN NEGOCIO DE ROPA", 54, fondo=ROJO), 540, 1080, T(0, "negocio"), 0, rot=-1.5, nombre="negocio_tira")
 
-    # 1 · Contra Uruguay, que jugó de blanco, Argentina había usado su camiseta suplente: una azul, de algodón
+    # 1 · Contra Uruguay, que jugó de blanco, Argentina había usado la suplente: una azul, de algodón
     #     grueso. Con el calor de México... pesaba una tonelada.
     f_sup = T(1, "suplente")
     pon(D.foto(M / "gol_uruguay.jpg", 640, caja=(0, 60, 845, 546), seed=12), 540, 620, ini[1], 1, hasta=f_sup,
@@ -270,7 +270,7 @@ def render():
     pon(D.sin_blanco(COL / "plancha.png", 300, seed=28), 780, 250, f_num, 5, hasta=f_fa, rot=-4, sonido=D.VAPOR,
         mov=[(f_num + 0.1, f_num + 0.6, -160, 40, "s", 0), (f_num + 0.6, f_num + 1.1, 160, -40, "s", 0)],
         nombre="plancha")
-    pon(tira("NÚMEROS PLATEADOS", 48, fondo=ROJO), 540, 1080, T(5, "plateados"), 5, hasta=f_fa, rot=-1.5,
+    pon(tira("NÚMEROS PLATEADOS", 48, fondo=ROJO), 540, 1080, T(5, "números"), 5, hasta=f_fa, rot=-1.5,
         nombre="plateados")
     pon(D.foto(COL / "ing_365.5.png", 380, caja=(250, 130, 1150, 780), seed=29), 290, 620, f_fa, 5, rot=-2,
         nombre="numero_chico")
@@ -284,8 +284,6 @@ def render():
         rot=-1, sonido=PAPEL, nombre="mano_de_dios")
     pon(tira("LA MANO DE DIOS", 54, fondo=ROJO), 540, 1150, T(6, "mano"), 6, hasta=f_gol, rot=1.5,
         nombre="mano_tira")
-    pon(C.sello("4 MINUTOS DESPUÉS", 74, rot=-5, seed=8), 540, 230, T(6, "cuatro"), 6, entrada="golpe", dura=0.12,
-        sonido=SELLO, nombre="cuatro_min")
     pon(D.foto(M / "eludiendo_shilton.jpg", 600, caja=(120, 0, 1140, 741), seed=32), 540, 680, f_gol, 6, rot=1.5,
         sonido=PAPEL, nombre="gol_del_siglo")
     pon(tira("EL GOL DEL SIGLO", 54, fondo=ROJO), 540, 1080, T(6, "siglo") - 0.2, 6, rot=-1.5, nombre="siglo_tira")
