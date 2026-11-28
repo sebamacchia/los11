@@ -22,11 +22,13 @@ WHISPER = RAIZ / ".cache/whisper/ggml-large-v3-turbo-q5_0.bin"
 LINEAS = [
     ("Esta es la camiseta más cara de la historia del deporte. La usó Maradona contra Inglaterra, en el Mundial "
      "ochenta y seis. Y la compraron... en un negocio de ropa.", 0.3),
-    ("Faltaban tres días para los cuartos de final. Inglaterra juega de blanco. Argentina tiene que ir de azul.",
-     0.2),
-    ("Pero la azul era de algodón grueso. Y con el calor de México... pesaba una tonelada.", 0.2),
-    ("La marca dice que no llega. Bilardo manda a Rubén Moschella a recorrer los negocios "
-     "de la Ciudad de México.", 0.2),
+    # 28/11 (usuario: "no se entiende... aclará"): de dónde sale la azul (Uruguay también fue de blanco) y por qué
+    # hacía falta otra
+    ("Contra Uruguay, que jugó de blanco, Argentina había usado su camiseta suplente: una azul, de algodón grueso. "
+     "Con el calor de México... pesaba una tonelada.", 0.2),
+    ("Y en cuartos venía Inglaterra, que también juega de blanco. Otra vez de azul... y no había tiempo de hacer "
+     "camisetas nuevas.", 0.2),
+    ("Entonces Bilardo manda a Rubén Moschella a recorrer los negocios de la Ciudad de México.", 0.2),
     ("Vuelve con dos modelos. Diego elige uno: «con esta le ganamos a Inglaterra».", 0.2),
     ("Les cosen el escudo. Y les planchan números plateados... de fútbol americano.", 0.2),
     ("Con esa camiseta, Diego hizo la mano de Dios. Y cuatro minutos después... el gol del siglo.", 0.25),
@@ -183,48 +185,57 @@ def render():
     pon(D.sin_blanco(COL / "tienda.png", 640, seed=11), 540, 640, f_neg, 0, sonido=PAPEL, nombre="tienda")
     pon(tira("UN NEGOCIO DE ROPA", 54, fondo=ROJO), 540, 1080, T(0, "negocio"), 0, rot=-1.5, nombre="negocio_tira")
 
-    # 1 · Faltaban tres días para los cuartos de final. Inglaterra juega de blanco. Argentina tiene que ir de azul.
-    f_ing = T(1, "Inglaterra")
-    pon(D.foto(M / "azteca_1986.jpg", 560, caja=(600, 0, 2900, 2198), seed=12), 540, 700, ini[1], 1, hasta=f_ing,
-        rot=1, sonido=PAPEL, nombre="azteca")
-    pon(C.sello("3 DÍAS ANTES", 120, rot=-5, seed=5), 540, 300, T(1, "tres"), 1, hasta=f_ing, entrada="golpe",
-        dura=0.12, sonido=SELLO, nombre="tres_dias")
-    pon(tira("CUARTOS DE FINAL · 22 DE JUNIO", 40), 540, 1060, T(1, "cuartos"), 1, hasta=f_ing, rot=1.5,
-        nombre="cuartos")
-    f_arg = T(1, "Argentina")
-    pon(D.foto(COL / "ing_323.png", 760, caja=(733, 150, 1566, 960), seed=13), 540, 620, f_ing, 1, hasta=f_arg,
-        rot=-1.5, sonido=PAPEL, nombre="ingles_blanco")
-    pon(tira("INGLATERRA · DE BLANCO", 44, fondo=ROJO), 540, 1090, T(1, "blanco") - 0.2, 1, hasta=f_arg, rot=-1,
-        nombre="de_blanco")
-    pon(D.sin_blanco(COL / "camiseta_lisa.png", 700, seed=14), 540, 640, f_arg, 1, entrada="golpe", dura=0.15,
-        sonido=PAPEL, nombre="argentina_azul")
-    pon(tira("ARGENTINA → AZUL", 48, fondo=ROJO), 540, 1080, T(1, "azul"), 1, rot=1.5, nombre="tira_azul")
-
-    # 2 · Pero la azul era de algodón grueso. Y con el calor de México... pesaba una tonelada.
-    f_cal = T(2, "calor")
-    pon(D.foto(M / "congelados/uru_camiseta.png", 760, caja=(250, 110, 1150, 920), seed=15), 540, 620, ini[2], 2,
-        hasta=f_cal, rot=1, nombre="camiseta_uruguay")
-    pon(tira("100 % ALGODÓN", 54, fondo=ROJO), 540, 1080, T(2, "algodón"), 2, hasta=f_cal, rot=-2, sonido=PAPEL,
+    # 1 · Contra Uruguay, que jugó de blanco, Argentina había usado su camiseta suplente: una azul, de algodón
+    #     grueso. Con el calor de México... pesaba una tonelada.
+    f_sup = T(1, "suplente")
+    pon(D.foto(M / "gol_uruguay.jpg", 640, caja=(0, 60, 845, 546), seed=12), 540, 620, ini[1], 1, hasta=f_sup,
+        rot=1, sonido=PAPEL, nombre="gol_uruguay")
+    pon(tira("OCTAVOS · ARGENTINA vs URUGUAY", 40), 540, 250, ini[1] + 0.1, 1, hasta=f_sup, rot=-1.5,
+        nombre="octavos")
+    pon(tira("URUGUAY: DE BLANCO", 50, fondo=ROJO), 540, 1060, T(1, "blanco") - 0.1, 1, hasta=f_sup, rot=1.5,
+        nombre="uruguay_blanco")
+    f_cal = T(1, "calor")
+    pon(D.foto(M / "congelados/uru_camiseta.png", 760, caja=(250, 110, 1150, 920), seed=15), 540, 620, f_sup, 1,
+        hasta=f_cal, rot=1, sonido=PAPEL, nombre="camiseta_uruguay")
+    pon(tira("SUPLENTE: AZUL", 50, fondo=ROJO), 540, 1060, f_sup + 0.1, 1, hasta=T(1, "algodón"), rot=-2,
+        nombre="suplente")
+    pon(tira("100 % ALGODÓN", 54, fondo=ROJO), 540, 1060, T(1, "algodón"), 1, hasta=f_cal, rot=-2, sonido=PAPEL,
         nombre="algodon")
-    pon(D.sin_blanco(COL / "termometro.png", 860, seed=16), 280, 640, f_cal, 2, rot=-3, sonido=PAPEL,
+    pon(D.sin_blanco(COL / "termometro.png", 860, seed=16), 280, 640, f_cal, 1, rot=-3, sonido=PAPEL,
         nombre="termometro")
-    pon(tira("EL CALOR DE MÉXICO", 40, fondo=ROJO), 700, 240, f_cal + 0.2, 2, rot=2, nombre="calor")
-    tp = T(2, "pesaba")
-    pon(D.sin_blanco(COL / "pesa_ton.png", 420, seed=17), 720, -300, tp, 2, rot=-4, entrada="corte", dura=0.1,
+    pon(tira("EL CALOR DE MÉXICO", 40, fondo=ROJO), 700, 240, f_cal + 0.2, 1, rot=2, nombre="calor")
+    tp = T(1, "pesaba")
+    pon(D.sin_blanco(COL / "pesa_ton.png", 420, seed=17), 720, -300, tp, 1, rot=-4, entrada="corte", dura=0.1,
         mov=[(tp, tp + 0.28, 0, 1080, "in", 0)], sonido=D.PESA, nombre="pesa")
     sacudones.append((tp + 0.28, 3.0))
 
-    # 3 · La marca dice que no llega. Bilardo manda a Rubén Moschella a recorrer los negocios de la Ciudad de México.
-    f_bil = T(3, "Bilardo")
+    # 2 · Y en cuartos venía Inglaterra, que también juega de blanco. Otra vez de azul... y no había tiempo de
+    #     hacer camisetas nuevas.
+    f_otra = T(2, "Otra")
+    pon(D.foto(COL / "ing_323.png", 760, caja=(733, 150, 1566, 960), seed=13), 540, 620, ini[2], 2, hasta=f_otra,
+        rot=-1.5, sonido=PAPEL, nombre="ingles_blanco")
+    pon(tira("CUARTOS DE FINAL · INGLATERRA", 40), 540, 250, ini[2] + 0.1, 2, hasta=f_otra, rot=1.5,
+        nombre="cuartos")
+    pon(tira("INGLATERRA: TAMBIÉN DE BLANCO", 44, fondo=ROJO), 540, 1060, T(2, "blanco") - 0.1, 2, hasta=f_otra,
+        rot=-1, nombre="de_blanco")
+    f_tiempo = T(2, "había")
+    pon(D.sin_blanco(COL / "camiseta_lisa.png", 700, seed=14), 540, 640, f_otra, 2, hasta=f_tiempo,
+        entrada="golpe", dura=0.15, sonido=PAPEL, nombre="otra_vez_azul")
+    pon(tira("OTRA VEZ DE AZUL", 50, fondo=ROJO), 540, 1060, f_otra + 0.1, 2, hasta=f_tiempo, rot=1.5,
+        nombre="tira_azul")
     pon(D.diario("«No llegamos\na tiempo»", 640, 64, resaltar=True, arriba="LA MARCA", seed=18), 540, 640,
-        T(3, "marca"), 3, hasta=f_bil, rot=-2, sonido=PAPEL, nombre="no_llega")
+        f_tiempo, 2, rot=-2, sonido=PAPEL, nombre="no_llega")
+    pon(C.sello("SIN CAMISETAS", 110, rot=-6, seed=5), 540, 1000, T(2, "camisetas"), 2, entrada="golpe",
+        dura=0.12, sonido=SELLO, nombre="sin_camisetas")
+
+    # 3 · Entonces Bilardo manda a Rubén Moschella a recorrer los negocios de la Ciudad de México.
     f_rec = T(3, "recorrer")
-    pon(D.foto(M / "eg_bilardo86.jpg", 700, caja=(4, 0, 546, 729), seed=19), 330, 540, f_bil, 3, hasta=f_rec,
+    pon(D.foto(M / "eg_bilardo86.jpg", 700, caja=(4, 0, 546, 729), seed=19), 330, 540, ini[3], 3, hasta=f_rec,
         rot=-1.5, sonido=PAPEL, nombre="bilardo")
-    pon(tira("CARLOS BILARDO · DT", 34), 330, 930, f_bil + 0.2, 3, hasta=f_rec, rot=1, nombre="bilardo_tira")
+    pon(tira("CARLOS BILARDO · DT", 34), 330, 930, ini[3] + 0.2, 3, hasta=f_rec, rot=1, nombre="bilardo_tira")
     pon(D.diario("Rubén\nMoschella", 420, 58, resaltar=True, arriba="COLABORADOR DE BILARDO", seed=20), 790, 700,
         T(3, "Rubén"), 3, hasta=f_rec, rot=3, sonido=PAPEL, nombre="moschella")
-    pon(tira("MISIÓN: CONSEGUIR CAMISETAS", 38, fondo=ROJO), 540, 1090, T(3, "Moch") + 0.4, 3, hasta=f_rec,
+    pon(tira("MISIÓN: CONSEGUIR CAMISETAS", 38, fondo=ROJO), 540, 1090, T(3, "Rubén") + 0.5, 3, hasta=f_rec,
         rot=-1.5, nombre="mision")
     calles = [("df86_calle1.jpg", (0, 16, 529, 721), 300, 560, 600, 0.0, -2),
               ("df86_calle3.jpg", (0, 8, 823, 528), 770, 380, 330, 0.45, 2),
