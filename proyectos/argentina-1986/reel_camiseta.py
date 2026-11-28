@@ -1,6 +1,7 @@
 """REEL vertical (Shorts / Reels / TikTok): la camiseta azul de 1986 (28/11).
-Investigación: reports/Reel viral camiseta 1986.md. Hook + loop: termina en "Por una camiseta que..." y vuelve a
-"La compraron en un negocio de ropa". 1080x1920, estilo CARPETA (motor de herramientas/carpeta.py y carpeta_doc.py),
+Investigación: reports/Reel viral camiseta 1986.md. Hook + loop: termina en "...dólares. Por eso..." y vuelve a
+"esta es la camiseta más cara de la historia del deporte" (28/11, pedido del usuario: intro clara, que se sepa de
+qué camiseta se habla). 1080x1920, estilo CARPETA (motor de herramientas/carpeta.py y carpeta_doc.py),
 subtítulos grandes quemados (casi todos lo ven sin sonido), sin video de la transmisión (Content ID en Shorts).
 
   herramientas/.venv/bin/python proyectos/argentina-1986/reel_camiseta.py voz      # voz + tiempos de palabra
@@ -19,22 +20,23 @@ WHISPER = RAIZ / ".cache/whisper/ggml-large-v3-turbo-q5_0.bin"
 
 # (texto para la voz, pausa después en segundos). Números en letras.
 LINEAS = [
-    ("La compraron en un negocio de ropa. Tres días antes del partido más famoso de la historia.", 0.35),
-    ("México, ochenta y seis. Cuartos de final contra Inglaterra, que juega de blanco. "
-     "Argentina tiene que ir de azul.", 0.2),
-    ("Pero la azul era de algodón grueso. Y con el calor de México... pesaba una tonelada.", 0.3),
+    ("Esta es la camiseta más cara de la historia del deporte. La usó Maradona contra Inglaterra, en el Mundial "
+     "ochenta y seis. Y la compraron... en un negocio de ropa.", 0.3),
+    ("Faltaban tres días para los cuartos de final. Inglaterra juega de blanco. Argentina tiene que ir de azul.",
+     0.2),
+    ("Pero la azul era de algodón grueso. Y con el calor de México... pesaba una tonelada.", 0.2),
     ("La marca dice que no llega. Bilardo manda a Rubén Moschella a recorrer los negocios "
      "de la Ciudad de México.", 0.2),
-    ("Vuelve con dos modelos. Diego agarra uno y dice: «con esta le ganamos a Inglaterra».", 0.3),
-    ("Les cosen el escudo. Y les planchan números plateados... de los de fútbol americano.", 0.3),
-    ("Con esa camiseta, Diego hizo la mano de Dios. Y cuatro minutos después... el gol del siglo.", 0.35),
-    ("Al final, se la cambió a un inglés: Steve Hodge. Que la guardó treinta y seis años.", 0.25),
-    ("En dos mil veintidós, la subastó.", 1.1),          # silencio antes de la cifra
-    ("Nueve millones trescientos mil dólares.", 0.6),
-    ("Por una camiseta que...", 0.0),
+    ("Vuelve con dos modelos. Diego elige uno: «con esta le ganamos a Inglaterra».", 0.2),
+    ("Les cosen el escudo. Y les planchan números plateados... de fútbol americano.", 0.2),
+    ("Con esa camiseta, Diego hizo la mano de Dios. Y cuatro minutos después... el gol del siglo.", 0.25),
+    ("Al final, se la cambió a un inglés: Steve Hodge. Que la guardó treinta y seis años.", 0.2),
+    ("En dos mil veintidós, la subastó.", 0.95),          # silencio antes de la cifra
+    ("Nueve millones trescientos mil dólares.", 0.45),
+    ("Por eso...", 0.0),
 ]
 INICIO = 0.15      # la voz arranca casi en el cuadro 0 (hook)
-VEL = 1.06         # voz un poco más rápida (ritmo de short)
+VEL = 1.08         # voz un poco más rápida (ritmo de short)
 
 
 def dur(ruta):
@@ -170,20 +172,24 @@ def render():
         pon(tira("¿CUÁNTO VALE HOY?", 50, fondo=ROJO), 540, 150, t, 0, hasta=hasta, rot=-1.5, entrada="corte",
             nombre="pregunta")
 
-    # 0 · La compraron en un negocio de ropa. Tres días antes del partido más famoso de la historia.
-    gancho(0.0, ini[1])
-    pon(D.sin_blanco(COL / "tienda.png", 300, seed=11), 270, 1060, T(0, "negocio"), 0, rot=-3, sonido=PAPEL,
-        nombre="tienda")
-    pon(C.sello("3 DÍAS ANTES", 84, rot=6, seed=5), 780, 1090, T(0, "tres"), 0, entrada="golpe", dura=0.12,
-        sonido=SELLO, nombre="tres_dias")
+    # 0 · Esta es la camiseta más cara de la historia del deporte. La usó Maradona contra Inglaterra, en el
+    #     Mundial 86. Y la compraron... en un negocio de ropa.
+    f_neg = T(0, "compraron")
+    gancho(0.0, f_neg)
+    pon(tira("DIEGO MARADONA · ARGENTINA vs INGLATERRA", 34), 540, 1150, T(0, "Maradona"), 0, hasta=f_neg, rot=1.5,
+        nombre="diego_tira")
+    pon(C.sello("MÉXICO 86", 120, rot=-6, seed=6), 780, 960, T(0, "Mundial"), 0, hasta=f_neg, entrada="golpe",
+        dura=0.12, sonido=SELLO, nombre="mexico86")
+    pon(D.sin_blanco(COL / "tienda.png", 640, seed=11), 540, 640, f_neg, 0, sonido=PAPEL, nombre="tienda")
+    pon(tira("UN NEGOCIO DE ROPA", 54, fondo=ROJO), 540, 1080, T(0, "negocio"), 0, rot=-1.5, nombre="negocio_tira")
 
-    # 1 · México, 86. Cuartos de final contra Inglaterra, que juega de blanco. Argentina tiene que ir de azul.
+    # 1 · Faltaban tres días para los cuartos de final. Inglaterra juega de blanco. Argentina tiene que ir de azul.
     f_ing = T(1, "Inglaterra")
     pon(D.foto(M / "azteca_1986.jpg", 560, caja=(600, 0, 2900, 2198), seed=12), 540, 700, ini[1], 1, hasta=f_ing,
         rot=1, sonido=PAPEL, nombre="azteca")
-    pon(C.sello("MÉXICO 86", 150, rot=-5, seed=6), 540, 300, T(1, "México") + 0.15, 1, hasta=f_ing, entrada="golpe",
-        dura=0.12, sonido=SELLO, nombre="mexico86")
-    pon(tira("CUARTOS DE FINAL · 22 DE JUNIO", 40), 540, 1060, T(1, "Cuartos"), 1, hasta=f_ing, rot=1.5,
+    pon(C.sello("3 DÍAS ANTES", 120, rot=-5, seed=5), 540, 300, T(1, "tres"), 1, hasta=f_ing, entrada="golpe",
+        dura=0.12, sonido=SELLO, nombre="tres_dias")
+    pon(tira("CUARTOS DE FINAL · 22 DE JUNIO", 40), 540, 1060, T(1, "cuartos"), 1, hasta=f_ing, rot=1.5,
         nombre="cuartos")
     f_arg = T(1, "Argentina")
     pon(D.foto(COL / "ing_323.png", 760, caja=(733, 150, 1566, 960), seed=13), 540, 620, f_ing, 1, hasta=f_arg,
@@ -235,7 +241,7 @@ def render():
     pon(D.sin_blanco(COL / "camiseta_lisa.png", 430, seed=23), 790, 540, T(4, "modelos"), 4, rot=3, sonido=PAPEL,
         nombre="modelo2")
     pon(tira("MODELO 2", 34), 790, 820, T(4, "modelos") + 0.1, 4, rot=-1, nombre="modelo2_tira")
-    pon(D.circulo(470, 500, seed=9), 790, 540, T(4, "agarra"), 4, entrada="trazo", dura=0.4, nombre="elige")
+    pon(D.circulo(470, 500, seed=9), 790, 540, T(4, "elige"), 4, entrada="trazo", dura=0.4, nombre="elige")
     pon(D.diario("«Con esta le ganamos\na Inglaterra»", 820, 58, resaltar=True, arriba="MARADONA", seed=24), 540,
         1040, f_cita - 0.1, 4, rot=-1.5, sonido=PAPEL, nombre="cita_diego")
 
@@ -304,7 +310,7 @@ def render():
     pon(tira("RÉCORD: LA CAMISETA MÁS CARA DEL DEPORTE", 34, fondo=ROJO), 540, 1080, ini[9] + 1.1, 9, rot=1,
         nombre="record")
 
-    # 10 · Por una camiseta que...   -> vuelve al cuadro del principio (loop)
+    # 10 · Por eso...   -> vuelve al cuadro del principio (loop: "...esta es la camiseta más cara")
     gancho(ini[10], DUR + 1)
 
     # todo más grande, alrededor del centro de la zona de imagen (sin salirse de los costados)
