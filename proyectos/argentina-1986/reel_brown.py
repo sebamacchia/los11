@@ -116,7 +116,7 @@ def mordida(t0, mordidas, salir):
     abajo = abajo.resize((int(abajo.width * esc), int(abajo.height * esc)), Image.LANCZOS)
     cam = _camiseta_papel(860)
     cx, cy = 540, 900                                               # camiseta
-    hx, hy = cx - 120, cy - 300                                     # dónde muerde: el borde, al lado del cuello
+    hx, hy = cx + 30, cy + 40                                       # donde está el agujero real: la panza, al centro
     huecos = [_agujero(r, seed=50 + i) for i, r in enumerate((34, 50, 66))]
     m = [x - t0 for x in mordidas]
     sal = salir - t0
@@ -249,12 +249,16 @@ def render():
     pon(tira("SU ÚNICO GOL EN LA SELECCIÓN", 44, fondo=ROJO), 540, 200, T(4, "único"), 4, rot=-1.5, nombre="unico")
 
     # 5 · Pero en un choque con un alemán, se disloca el hombro. No podía estirar el brazo.
-    caja = (0, 150, 458, 520)                                     # torso: el hombro derecho (a la izquierda)
-    pon(D.foto(BROWN, 760, caja=caja, seed=19), 540, 640, ini[5], 5, hasta=ini[7], rot=-1, sonido=PAPEL,
-        nombre="torso")
-    hx, hy = D.en_foto(540, 640, caja, 760, 150, 312)
-    pon(D.circulo(260, 260, seed=3), hx, hy, T(5, "hombro"), 5, hasta=ini[7], entrada="trazo", dura=0.35,
-        nombre="circulo_hombro")
+    # 28/11 (usuario): nada de la foto con el agujero acá (pasa DESPUÉS). Video real de la final completa: el choque no
+    # se ve (la TV enfocaba al árbitro), pero sí Brown en el piso y después con el médico agarrándose el hombro.
+    FC, FCR = M / "fuentes/final_completo.mp4", (262, 205, 1658, 1080)     # sin columnas, reloj ni logo de FIFA TV
+    f_no, f_el = T(5, "No"), T(6, "él")
+    E.append(dict(vid, t=ini[5], hasta=f_no, video=(FC, 3235.0, 1.0, FCR, 1040), vdur=f_no - ini[5] + 0.3,
+                  nombre="clip_brown_piso"))
+    E.append(dict(vid, t=f_no, hasta=f_el, video=(FC, 3296.0, 1.0, FCR, 1040), vdur=f_el - f_no + 0.3,
+                  nombre="clip_brown_hombro"))
+    E.append(dict(vid, t=f_el, hasta=ini[7], video=(FC, 3310.0, 0.8, FCR, 1040), vdur=ini[7] - f_el + 0.3,
+                  nombre="clip_brown_primerplano"))
     pon(C.sello("HOMBRO DISLOCADO", 90, rot=-6, seed=7), 540, 230, T(5, "disloca"), 5, hasta=ini[6],
         entrada="golpe", dura=0.12, sonido=SELLO, nombre="sello_hombro")
     sacudones.append((T(5, "disloca") + 0.12, 2.5))
