@@ -331,9 +331,22 @@ def render():
         e["x"] = min(max(e["x"], e["img"].width / 2 + 12), ANCHO - e["img"].width / 2 - 12)
         e["mov"] = [(m[0], m[1], m[2] * ESCALA, m[3] * ESCALA, *m[4:]) for m in e.get("mov", ())]
 
-    # subtítulos: de a 3 palabras (corta en el punto), la que se dice en amarillo
+    subtitulos(E, lin)
+
+    muda = P / "salida/reel_camiseta_mudo.mp4"
+    base = Image.open(C.TEX / "papel_vox.png").convert("RGB").rotate(90, expand=True).resize((ANCHO, ALTO),
+                                                                                            Image.LANCZOS)
+    C.pila(muda, E, DUR, base=base.convert("RGBA"), sacudones=sacudones)
+    cues = C.sonidos_de(E)
+    json.dump(cues, open(TMP / "sonidos.json", "w"), indent=1)
+    mezcla(muda, cues, lin, DUR, P / "salida/reel_camiseta.mp4",
+           corte=lin[8]["inicio"] + lin[8]["dur"] + 0.05, vuelve=lin[9]["inicio"])
+
+
+def subtitulos(E, lin, corrige=CORRIGE):
+    """De a 3 palabras (corta en el punto), la que se dice en amarillo."""
     for l in lin:
-        ps = [dict(p, p=CORRIGE.get(p["p"], p["p"])) for p in l["palabras"]]
+        ps = [dict(p, p=corrige.get(p["p"], p["p"])) for p in l["palabras"]]
         grupos, g = [], []
         for p in ps:
             g.append(p)
@@ -349,23 +362,17 @@ def render():
                 E.append(dict(img=subtitulo([q["p"] for q in g], k), x=540, y=SUB_Y, t=p["a"], hasta=fin,
                               entrada="corte", dura=0.01, sonido=False, nombre="sub"))
 
-    muda = P / "salida/reel_camiseta_mudo.mp4"
-    base = Image.open(C.TEX / "papel_vox.png").convert("RGB").rotate(90, expand=True).resize((ANCHO, ALTO),
-                                                                                            Image.LANCZOS)
-    C.pila(muda, E, DUR, base=base.convert("RGBA"), sacudones=sacudones)
-    cues = C.sonidos_de(E)
-    json.dump(cues, open(TMP / "sonidos.json", "w"), indent=1)
-    mezcla(muda, cues, lin, DUR)
 
-
-def mezcla(muda, cues, lin, DUR):
-    """Voz + efectos + música (baja, se corta antes de la cifra y vuelve con el golpe), a -14 LUFS."""
-    salida = P / "salida/reel_camiseta.mp4"
-    corte, vuelve = lin[8]["inicio"] + lin[8]["dur"] + 0.05, lin[9]["inicio"]
+def mezcla(muda, cues, lin, DUR, salida, corte=None, vuelve=None, musica=None, vol=0.16):
+    """Voz + efectos + música baja (si se da `corte`, se corta ahí y vuelve en `vuelve`), a -14 LUFS."""
+    musica = musica or MUSICA
+    corte = corte or DUR + 1
     ins, fil = ["-i", str(muda)], []
     pistas = [(l["archivo"], l["inicio"], 0, 30, 1.0) for l in lin]
     pistas += [(c["archivo"], c["en"], c["desde"], c["dur"], c["vol"]) for c in cues]
-    pistas += [(str(MUSICA), 0.0, 0.0, corte, 0.16), (str(MUSICA), vuelve, vuelve, DUR - vuelve + 1, 0.2)]
+    pistas += [(str(musica), 0.0, 0.0, corte, vol)]
+    if vuelve:
+        pistas += [(str(musica), vuelve, vuelve, DUR - vuelve + 1, vol + 0.04)]
     for i, (ruta, en, desde, d, vol) in enumerate(pistas, 1):
         ins += ["-i", ruta]
         ms = int(en * 1000)
